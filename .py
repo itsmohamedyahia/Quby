@@ -3,17 +3,61 @@ import keyboard
 import pyperclip
 import time
 import os
+import sys # Added to reliably get script path
 import win32gui
 import win32con
 import win32clipboard
-import string   # <- added for punctuation stripping
+import string
+
+# --- SCRIPT & DATA PATHS ---
+# The script's directory for storing configuration files
+SCRIPT_DIR = os.path.abspath(os.path.dirname(sys.argv[0]))
+# The base path for storing the notes ('words.txt', 'questions.txt', 'learnt.txt')
+BASE_NOTES_PATH = os.path.join(os.path.expanduser("~"), "OneDrive", "Documents", "Classified", "backlog_for_ai")
 
 # --- SETTINGS ---
 SETTINGS = {
-    'allow_multiple_instances': False
+    'allow_multiple_instances': False,
+    'no_gui_in_learned_mode': True # Default value, will be loaded from file
 }
+SETTINGS_FILE = os.path.join(SCRIPT_DIR, "settings.conf")
+LAST_MODE_FILE = os.path.join(SCRIPT_DIR, "last_mode.txt")
 
 app_instance = None
+
+# --- SETTINGS MANAGEMENT ---
+def load_settings():
+    """Loads settings from the config file into the global SETTINGS dict."""
+    try:
+        with open(SETTINGS_FILE, "r") as f:
+            for line in f:
+                key, value = line.strip().split('=')
+                if key in SETTINGS:
+                    if isinstance(SETTINGS[key], bool):
+                        SETTINGS[key] = (value.lower() == 'true')
+                    else:
+                        SETTINGS[key] = value
+    except FileNotFoundError:
+        save_settings() # Create the file with default values if it doesn't exist
+    except Exception as e:
+        print(f"Error loading settings, using defaults: {e}")
+
+def save_settings():
+    """Saves the current SETTINGS dict to the config file."""
+    try:
+        with open(SETTINGS_FILE, "w") as f:
+            for key, value in SETTINGS.items():
+                f.write(f"{key}={value}\n")
+    except Exception as e:
+        print(f"Error saving settings: {e}")
+
+def toggle_no_gui_setting():
+    """Toggles the 'no_gui_in_learned_mode' setting and saves it."""
+    SETTINGS['no_gui_in_learned_mode'] = not SETTINGS['no_gui_in_learned_mode']
+    save_settings()
+    status = "ENABLED" if SETTINGS['no_gui_in_learned_mode'] else "DISABLED"
+    print(f"\n>>> Setting Changed: 'No GUI in Learned Mode' is now {status} <<<")
+
 
 class TextProcessorApp:
     def __init__(self, master, on_close_callback):
@@ -23,7 +67,10 @@ class TextProcessorApp:
         self.on_close_callback = on_close_callback
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
 
-        self.term_label = tk.Label(self.root, text="Term(s) (comma-separated):")
+        # Ensure notes directory exists
+        os.makedirs(BASE_NOTES_PATH, exist_ok=True)
+
+        self.term_label = tk.Label(self.root, text="Term(s) (semicolon-separated):")
         self.term_label.pack(pady=5)
         self.term_entry = tk.Entry(self.root, width=50)
         self.term_entry.pack(pady=5, padx=10)
@@ -33,21 +80,23 @@ class TextProcessorApp:
         self.context_text = tk.Text(self.root, height=8, width=50, wrap="word")
         self.context_text.pack(pady=5, padx=10)
 
-        # --- New: tag to highlight hovered word ---
-        self.context_text.tag_configure("hover", background="#fff3b0")  # subtle highlight
+        self.context_text.tag_configure("hover", background="#fff3b0")
         self._last_hover_range = None
 
-        # Bindings for hover & click behavior
-        self.context_text.bind("<Motion>", self._on_motion)      # mouse move => detect word
-        self.context_text.bind("<Leave>", self._on_leave)        # mouse left widget => clear hover
-        self.context_text.bind("<Button-1>", self._on_click)    # click => add word to terms
+        self.context_text.bind("<Motion>", self._on_motion)
+        self.context_text.bind("<Leave>", self._on_leave)
+        self.context_text.bind("<Button-1>", self._on_click)
 
-        self.modes = ["words", "questions"]
+        self.modes = ["words", "questions", "learned"]
         self.current_mode_index = 0
+        self._load_last_mode()
+
         self.current_mode = tk.StringVar(value=self.modes[self.current_mode_index])
         self.mode_label = tk.Label(self.root, font=("Arial", 10, "bold"))
         self.mode_label.pack(pady=5)
+        
         self.update_mode_label()
+        self._update_ui_for_mode()
 
         self.append_button = tk.Button(self.root, text="Append", command=self.append_data)
         self.append_button.pack(pady=10)
@@ -70,7 +119,6 @@ class TextProcessorApp:
         self.root.lift()
         self.root.focus_force()
         self.term_entry.focus_set()
-        # clear any hover tag state after updating
         self._clear_hover_tag()
 
     def switch_mode(self, event=None):
@@ -80,75 +128,100 @@ class TextProcessorApp:
             self.current_mode_index = (self.current_mode_index + 1) % len(self.modes)
         self.current_mode.set(self.modes[self.current_mode_index])
         self.update_mode_label()
+        self._update_ui_for_mode()
 
     def update_mode_label(self):
         self.mode_label.config(text=f"Mode: {self.current_mode.get().capitalize()}")
 
     def append_data(self, event=None):
         mode = self.current_mode.get()
-        terms_raw = self.term_entry.get().strip()
-        terms = [term.strip() for term in terms_raw.split(';') if term.strip()]
         context = self.context_text.get("1.0", tk.END).strip()
-        if "--- CAPTURE FAILED ---" in context:
+
+        if "--- CAPTURE FAILED ---" in context or not context:
             self.close_window()
             return
-        base_path = os.path.join(os.path.expanduser("~"), "OneDrive", "Documents", "Classified", "backlog_for_ai")
-        os.makedirs(base_path, exist_ok=True)
-        file_path = os.path.join(base_path, f"{mode}.txt")
+            
+        self._save_last_mode()
+
+        file_path = os.path.join(BASE_NOTES_PATH, f"{mode}.txt")
+        
         try:
             with open(file_path, "a", encoding="utf-8") as f:
                 if mode == "words":
+                    terms_raw = self.term_entry.get().strip()
+                    terms = [term.strip() for term in terms_raw.split(';') if term.strip()]
                     processed_context = context
                     if terms:
                         for term in terms:
                             processed_context = processed_context.replace(term, f"**{term}**")
                     f.write(f"- [ ] {processed_context}\n")
                 elif mode == "questions":
+                    terms_raw = self.term_entry.get().strip()
+                    terms = [term.strip() for term in terms_raw.split(';') if term.strip()]
                     if terms:
                         term_string = ", ".join([f"<{t}>" for t in terms])
                         question = f"what does {term_string} mean in this context: {context}"
                         f.write(f"- [ ] {question}\n")
                     else:
                         f.write(f"- [ ] {context}\n")
+                elif mode == "learned":
+                    learnt_file_path = os.path.join(BASE_NOTES_PATH, "learnt.txt")
+                    with open(learnt_file_path, "a", encoding="utf-8") as learnt_f:
+                        learnt_f.write(context + "\n\n---\n\n")
+
         except Exception as e:
             print(f"Error writing to file: {e}")
 
         self.close_window()
-
+        
     def close_window(self):
         self.on_close_callback()
         self.root.destroy()
 
-    # -------------------------
-    # New helper methods below
-    # -------------------------
+    def _load_last_mode(self):
+        try:
+            with open(LAST_MODE_FILE, "r", encoding="utf-8") as f:
+                last_mode = f.read().strip()
+                if last_mode in self.modes:
+                    self.current_mode_index = self.modes.index(last_mode)
+        except (FileNotFoundError, ValueError):
+            self.current_mode_index = 0
+
+    def _save_last_mode(self):
+        try:
+            with open(LAST_MODE_FILE, "w", encoding="utf-8") as f:
+                f.write(self.current_mode.get())
+        except Exception as e:
+            print(f"Error saving last mode: {e}")
+            
+    def _update_ui_for_mode(self):
+        if self.current_mode.get() == "learned":
+            self.term_entry.delete(0, tk.END)
+            self.term_entry.config(state="disabled")
+            self.term_label.config(text="Term(s) (not used in this mode)")
+        else:
+            self.term_entry.config(state="normal")
+            self.term_label.config(text="Term(s) (semicolon-separated):")
+
     def _get_word_at_mouse(self, event):
-        """
-        Return (cleaned_word, start_index, end_index) under mouse, or (None, None, None)
-        """
         try:
             index = self.context_text.index(f"@{event.x},{event.y}")
-        except tk.TclError:
-            return None, None, None
-
-        # get word boundaries using Text widget's wordstart/wordend modifiers
+        except tk.TclError: return None, None, None
         start = self.context_text.index(f"{index} wordstart")
         end = self.context_text.index(f"{index} wordend")
         raw = self.context_text.get(start, end)
-        # strip surrounding punctuation but keep inner punctuation (e.g., "don't" stays)
         cleaned = raw.strip(string.punctuation + " \t\n\r")
-        if cleaned == "":
-            return None, None, None
-        return cleaned, start, end
+        return (cleaned, start, end) if cleaned else (None, None, None)
 
     def _on_motion(self, event):
+        if self.term_entry.cget('state') == 'disabled':
+            self.context_text.config(cursor="")
+            self._clear_hover_tag()
+            return
         word, start, end = self._get_word_at_mouse(event)
         if word:
-            # change cursor to hand and highlight this word
             self.context_text.config(cursor="hand2")
-            # remove previous hover tag
             self._clear_hover_tag()
-            # add new tag range
             self.context_text.tag_add("hover", start, end)
             self._last_hover_range = (start, end)
         else:
@@ -163,46 +236,40 @@ class TextProcessorApp:
         if self._last_hover_range:
             try:
                 self.context_text.tag_remove("hover", self._last_hover_range[0], self._last_hover_range[1])
-            except tk.TclError:
-                pass
+            except tk.TclError: pass
             self._last_hover_range = None
 
     def _on_click(self, event):
-        """When user clicks a word, append it to the term_entry (comma-separated)."""
+        if self.term_entry.cget('state') == 'disabled': return
         word, start, end = self._get_word_at_mouse(event)
-        if not word:
-            return  # clicked whitespace/punctuation
-        # get current terms as a list, avoid duplicates
+        if not word: return
         existing = [t.strip() for t in self.term_entry.get().split(';') if t.strip()]
         if word not in existing:
             existing.append(word)
             self.term_entry.delete(0, tk.END)
             self.term_entry.insert(0, "; ".join(existing))
-        # optionally give visual feedback: briefly flash the word's hover tag
-        # (left as hover highlight since tag is already applied by _on_motion)
 
 # --- Text Capture and Hotkey Logic ---
 
 def get_clipboard_text():
-    try:
-        win32clipboard.OpenClipboard()
-        data = win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT)
-        win32clipboard.CloseClipboard()
-        return data
-    except (TypeError, win32clipboard.error):
+    for _ in range(3):
         try:
-            win32clipboard.CloseClipboard()
             win32clipboard.OpenClipboard()
-            data = win32clipboard.GetClipboardData(win32clipboard.CF_TEXT)
+            data = win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT)
             win32clipboard.CloseClipboard()
-            return data.decode('utf-8')
-        except Exception as e:
-            print(f"Error reading clipboard: {e}")
+            return data
+        except (TypeError, win32clipboard.error):
             try:
+                data = win32clipboard.GetClipboardData(win32clipboard.CF_TEXT)
                 win32clipboard.CloseClipboard()
-            except:
-                pass
-            return ""
+                return data.decode('utf-8', errors='ignore')
+            except Exception: pass
+        finally:
+            try: win32clipboard.CloseClipboard()
+            except Exception: pass
+        time.sleep(0.05)
+    print("Error reading clipboard.")
+    return ""
 
 def capture_selected_text():
     original_clipboard = get_clipboard_text()
@@ -211,7 +278,8 @@ def capture_selected_text():
     keyboard.press_and_release('ctrl+c')
     time.sleep(0.1)
     selected_text = get_clipboard_text()
-    pyperclip.copy(original_clipboard)
+    if original_clipboard:
+        pyperclip.copy(original_clipboard)
     return selected_text.strip()
 
 def on_app_closed():
@@ -221,6 +289,32 @@ def on_app_closed():
 
 def trigger_capture(is_manual_open=False):
     global app_instance
+
+    # --- Headless "Learned" Mode Logic ---
+    if not is_manual_open and SETTINGS['no_gui_in_learned_mode']:
+        last_mode = ""
+        try:
+            with open(LAST_MODE_FILE, "r") as f:
+                last_mode = f.read().strip()
+        except FileNotFoundError:
+            pass # No mode file yet, proceed to open GUI
+
+        if last_mode == 'learned':
+            selected_text = capture_selected_text()
+            if selected_text:
+                try:
+                    os.makedirs(BASE_NOTES_PATH, exist_ok=True)
+                    learnt_file_path = os.path.join(BASE_NOTES_PATH, "learnt.txt")
+                    with open(learnt_file_path, "a", encoding="utf-8") as f:
+                        f.write(selected_text + "\n\n---\n\n")
+                    print(f"Headless append to learnt.txt successful.")
+                except Exception as e:
+                    print(f"Headless append failed: {e}")
+            else:
+                print("Capture for headless append failed (no text selected).")
+            return # IMPORTANT: Stop execution here for headless mode
+
+    # --- GUI Mode Logic ---
     if not SETTINGS['allow_multiple_instances'] and app_instance and app_instance.root.winfo_exists():
         if is_manual_open:
             app_instance.update_content(app_instance.context_text.get("1.0", tk.END))
@@ -238,14 +332,20 @@ def trigger_capture(is_manual_open=False):
 if __name__ == "__main__":
     hidden_root = tk.Tk()
     hidden_root.withdraw()
+    
+    load_settings() # Load settings on start
 
     keyboard.add_hotkey('ctrl+alt+s', lambda: trigger_capture(is_manual_open=False), suppress=True)
     keyboard.add_hotkey('ctrl+alt+q', lambda: trigger_capture(is_manual_open=True), suppress=True)
+    keyboard.add_hotkey('ctrl+alt+g', toggle_no_gui_setting, suppress=True)
 
     print("Hotkeys are ACTIVE. (Running in stable, single-threaded mode)")
     print(f"Allow multiple instances: {SETTINGS['allow_multiple_instances']}")
+    no_gui_status = "ENABLED" if SETTINGS['no_gui_in_learned_mode'] else "DISABLED"
+    print(f"No GUI in Learned Mode: {no_gui_status}")
     print("- Press 'ctrl+alt+s' to capture selected text.")
-    print("- Press 'ctrl+alt+q' for a blank entry.")
+    print("- Press 'ctrl+alt+q' for a blank entry (always shows window).")
+    print("- Press 'ctrl+alt+g' to toggle 'No GUI in Learned Mode'.")
     print(">>> Close this terminal window to stop the script. <<<")
 
     hidden_root.mainloop()
