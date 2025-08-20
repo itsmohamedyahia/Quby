@@ -3,7 +3,7 @@ import keyboard
 import pyperclip
 import time
 import os
-import sys # Added to reliably get script path
+import sys  # Added to reliably get script path
 import win32gui
 import win32con
 import win32clipboard
@@ -18,7 +18,7 @@ BASE_NOTES_PATH = os.path.join(os.path.expanduser("~"), "OneDrive", "Documents",
 # --- SETTINGS ---
 SETTINGS = {
     'allow_multiple_instances': False,
-    'no_gui_in_learned_mode': True # Default value, will be loaded from file
+    'no_gui_in_learned_mode': True  # Default value, will be loaded from file
 }
 SETTINGS_FILE = os.path.join(SCRIPT_DIR, "settings.conf")
 LAST_MODE_FILE = os.path.join(SCRIPT_DIR, "last_mode.txt")
@@ -38,9 +38,10 @@ def load_settings():
                     else:
                         SETTINGS[key] = value
     except FileNotFoundError:
-        save_settings() # Create the file with default values if it doesn't exist
+        save_settings()  # Create the file with default values if it doesn't exist
     except Exception as e:
         print(f"Error loading settings, using defaults: {e}")
+
 
 def save_settings():
     """Saves the current SETTINGS dict to the config file."""
@@ -50,6 +51,7 @@ def save_settings():
                 f.write(f"{key}={value}\n")
     except Exception as e:
         print(f"Error saving settings: {e}")
+
 
 def toggle_no_gui_setting():
     """Toggles the 'no_gui_in_learned_mode' setting and saves it."""
@@ -94,7 +96,7 @@ class TextProcessorApp:
         self.current_mode = tk.StringVar(value=self.modes[self.current_mode_index])
         self.mode_label = tk.Label(self.root, font=("Arial", 10, "bold"))
         self.mode_label.pack(pady=5)
-        
+
         self.update_mode_label()
         self._update_ui_for_mode()
 
@@ -121,8 +123,27 @@ class TextProcessorApp:
         self.term_entry.focus_set()
         self._clear_hover_tag()
 
+    def edit_context(self):
+        """
+        Open / raise the window and put the insertion cursor at the beginning
+        of the context_text so the user can start typing immediately.
+        """
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+        # Move insertion cursor to the start and set focus on the Text widget
+        try:
+            self.context_text.focus_set()
+            self.context_text.mark_set("insert", "1.0")
+            self.context_text.see("1.0")
+            # Also clear any selection so cursor is visible at the start
+            self.context_text.tag_remove(tk.SEL, "1.0", tk.END)
+        except tk.TclError:
+            pass
+        self._clear_hover_tag()
+
     def switch_mode(self, event=None):
-        if event.keysym == 'Prior':
+        if event and hasattr(event, 'keysym') and event.keysym == 'Prior':
             self.current_mode_index = (self.current_mode_index - 1) % len(self.modes)
         else:
             self.current_mode_index = (self.current_mode_index + 1) % len(self.modes)
@@ -140,11 +161,11 @@ class TextProcessorApp:
         if "--- CAPTURE FAILED ---" in context or not context:
             self.close_window()
             return
-            
+
         self._save_last_mode()
 
         file_path = os.path.join(BASE_NOTES_PATH, f"{mode}.txt")
-        
+
         try:
             with open(file_path, "a", encoding="utf-8") as f:
                 if mode == "words":
@@ -173,10 +194,13 @@ class TextProcessorApp:
             print(f"Error writing to file: {e}")
 
         self.close_window()
-        
+
     def close_window(self):
         self.on_close_callback()
-        self.root.destroy()
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
 
     def _load_last_mode(self):
         try:
@@ -193,7 +217,7 @@ class TextProcessorApp:
                 f.write(self.current_mode.get())
         except Exception as e:
             print(f"Error saving last mode: {e}")
-            
+
     def _update_ui_for_mode(self):
         if self.current_mode.get() == "learned":
             self.term_entry.delete(0, tk.END)
@@ -206,7 +230,8 @@ class TextProcessorApp:
     def _get_word_at_mouse(self, event):
         try:
             index = self.context_text.index(f"@{event.x},{event.y}")
-        except tk.TclError: return None, None, None
+        except tk.TclError:
+            return None, None, None
         start = self.context_text.index(f"{index} wordstart")
         end = self.context_text.index(f"{index} wordend")
         raw = self.context_text.get(start, end)
@@ -236,18 +261,22 @@ class TextProcessorApp:
         if self._last_hover_range:
             try:
                 self.context_text.tag_remove("hover", self._last_hover_range[0], self._last_hover_range[1])
-            except tk.TclError: pass
+            except tk.TclError:
+                pass
             self._last_hover_range = None
 
     def _on_click(self, event):
-        if self.term_entry.cget('state') == 'disabled': return
+        if self.term_entry.cget('state') == 'disabled':
+            return
         word, start, end = self._get_word_at_mouse(event)
-        if not word: return
+        if not word:
+            return
         existing = [t.strip() for t in self.term_entry.get().split(';') if t.strip()]
         if word not in existing:
             existing.append(word)
             self.term_entry.delete(0, tk.END)
             self.term_entry.insert(0, "; ".join(existing))
+
 
 # --- Text Capture and Hotkey Logic ---
 
@@ -263,17 +292,21 @@ def get_clipboard_text():
                 data = win32clipboard.GetClipboardData(win32clipboard.CF_TEXT)
                 win32clipboard.CloseClipboard()
                 return data.decode('utf-8', errors='ignore')
-            except Exception: pass
+            except Exception:
+                pass
         finally:
-            try: win32clipboard.CloseClipboard()
-            except Exception: pass
+            try:
+                win32clipboard.CloseClipboard()
+            except Exception:
+                pass
         time.sleep(0.05)
     print("Error reading clipboard.")
     return ""
 
+
 def capture_selected_text():
     original_clipboard = get_clipboard_text()
-    pyperclip.copy("") 
+    pyperclip.copy("")
     time.sleep(0.05)
     keyboard.press_and_release('ctrl+c')
     time.sleep(0.1)
@@ -282,10 +315,12 @@ def capture_selected_text():
         pyperclip.copy(original_clipboard)
     return selected_text.strip()
 
+
 def on_app_closed():
     global app_instance
     app_instance = None
     print("Window closed. Ready for next capture.")
+
 
 def trigger_capture(is_manual_open=False):
     global app_instance
@@ -297,7 +332,7 @@ def trigger_capture(is_manual_open=False):
             with open(LAST_MODE_FILE, "r") as f:
                 last_mode = f.read().strip()
         except FileNotFoundError:
-            pass # No mode file yet, proceed to open GUI
+            pass  # No mode file yet, proceed to open GUI
 
         if last_mode == 'learned':
             selected_text = capture_selected_text()
@@ -312,7 +347,7 @@ def trigger_capture(is_manual_open=False):
                     print(f"Headless append failed: {e}")
             else:
                 print("Capture for headless append failed (no text selected).")
-            return # IMPORTANT: Stop execution here for headless mode
+            return  # IMPORTANT: Stop execution here for headless mode
 
     # --- GUI Mode Logic ---
     if not SETTINGS['allow_multiple_instances'] and app_instance and app_instance.root.winfo_exists():
@@ -328,16 +363,41 @@ def trigger_capture(is_manual_open=False):
         if not SETTINGS['allow_multiple_instances']:
             app_instance = new_app
 
+
+# --- NEW: Edit Context Hotkey Handler ---
+def trigger_edit():
+    """
+    Called when the user presses Ctrl+Alt+E.
+    If the app exists, raise it and put the cursor at the start of the Context text.
+    If the app does not exist, create it with blank content and move the cursor to the start.
+    """
+    global app_instance
+    if not SETTINGS['allow_multiple_instances'] and app_instance and app_instance.root.winfo_exists():
+        try:
+            app_instance.edit_context()
+        except Exception as e:
+            print(f"Error while focusing existing window for edit: {e}")
+    else:
+        # Create a new window with blank content and position cursor at start
+        new_app = TextProcessorApp(hidden_root, on_app_closed)
+        new_app.set_captured_text("")  # empty context for editing
+        new_app.edit_context()
+        if not SETTINGS['allow_multiple_instances']:
+            app_instance = new_app
+
+
 # --- MAIN EXECUTION ---
 if __name__ == "__main__":
     hidden_root = tk.Tk()
     hidden_root.withdraw()
-    
-    load_settings() # Load settings on start
+
+    load_settings()  # Load settings on start
 
     keyboard.add_hotkey('ctrl+alt+s', lambda: trigger_capture(is_manual_open=False), suppress=True)
     keyboard.add_hotkey('ctrl+alt+q', lambda: trigger_capture(is_manual_open=True), suppress=True)
     keyboard.add_hotkey('ctrl+alt+g', toggle_no_gui_setting, suppress=True)
+    # New hotkey to edit context and place cursor at the beginning
+    keyboard.add_hotkey('ctrl+alt+e', lambda: trigger_edit(), suppress=True)
 
     print("Hotkeys are ACTIVE. (Running in stable, single-threaded mode)")
     print(f"Allow multiple instances: {SETTINGS['allow_multiple_instances']}")
@@ -346,6 +406,7 @@ if __name__ == "__main__":
     print("- Press 'ctrl+alt+s' to capture selected text.")
     print("- Press 'ctrl+alt+q' for a blank entry (always shows window).")
     print("- Press 'ctrl+alt+g' to toggle 'No GUI in Learned Mode'.")
+    print("- Press 'ctrl+alt+e' to open/edit the Context (cursor at start).")
     print(">>> Close this terminal window to stop the script. <<<")
 
     hidden_root.mainloop()
