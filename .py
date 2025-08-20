@@ -65,6 +65,7 @@ class TextProcessorApp:
     def __init__(self, master, on_close_callback):
         self.root = tk.Toplevel(master)
         self.root.title("Text Processor")
+        # keep topmost briefly to help with focus, we'll toggle later
         self.root.attributes('-topmost', True)
         self.on_close_callback = on_close_callback
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
@@ -89,6 +90,9 @@ class TextProcessorApp:
         self.context_text.bind("<Leave>", self._on_leave)
         self.context_text.bind("<Button-1>", self._on_click)
 
+        # Bind Ctrl+Enter in the Text widget to append (and prevent newline)
+        self.context_text.bind("<Control-Return>", self._on_ctrl_return_in_text)
+
         self.modes = ["words", "questions", "learned"]
         self.current_mode_index = 0
         self._load_last_mode()
@@ -105,13 +109,49 @@ class TextProcessorApp:
 
         self.root.bind("<Prior>", self.switch_mode)
         self.root.bind("<Next>", self.switch_mode)
-        self.root.bind("<Return>", self.append_data)
+        # Global Return handler checks focus: if focus is inside context_text -> ignore (let Text insert newline),
+        # otherwise trigger append.
+        self.root.bind("<Return>", self._on_return_pressed)
         self.root.bind("<Escape>", lambda e: self.close_window())
+
+    def _force_foreground(self):
+        """Force the window to foreground/active on Windows."""
+        try:
+            hwnd = int(self.root.winfo_id())
+            try:
+                # Ensure window is shown (restored) and then foreground it.
+                win32gui.ShowWindow(hwnd, win32con.SW_SHOWNORMAL)
+            except Exception:
+                pass
+            try:
+                # Bring to foreground and activate
+                win32gui.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+            try:
+                win32gui.SetActiveWindow(hwnd)
+            except Exception:
+                pass
+            # Toggle topmost to ensure focus on some Windows builds
+            try:
+                self.root.attributes('-topmost', True)
+                self.root.update_idletasks()
+                self.root.attributes('-topmost', False)
+            except Exception:
+                pass
+        except Exception as e:
+            print(f"Could not force foreground: {e}")
 
     def set_captured_text(self, text):
         self.context_text.delete("1.0", tk.END)
         self.context_text.insert(tk.END, text if text else "--- CAPTURE FAILED ---")
         self.term_entry.focus_set()
+        # ensure window is visible and active
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+        self._force_foreground()
+        self._clear_hover_tag()
 
     def update_content(self, new_text):
         self.context_text.delete("1.0", tk.END)
@@ -120,6 +160,8 @@ class TextProcessorApp:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
+        self._force_foreground()
+        # keep focus in term entry by default (same as original)
         self.term_entry.focus_set()
         self._clear_hover_tag()
 
@@ -131,6 +173,8 @@ class TextProcessorApp:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
+        # Force foreground on Windows
+        self._force_foreground()
         # Move insertion cursor to the start and set focus on the Text widget
         try:
             self.context_text.focus_set()
@@ -276,6 +320,28 @@ class TextProcessorApp:
             existing.append(word)
             self.term_entry.delete(0, tk.END)
             self.term_entry.insert(0, "; ".join(existing))
+
+    # --------------------------
+    # Key handling helpers
+    # --------------------------
+    def _on_return_pressed(self, event):
+        """Called when Return is pressed anywhere in the toplevel.
+           If focus is inside context_text -> let Text widget handle Enter (newline).
+           Otherwise -> append.
+        """
+        focused_widget = self.root.focus_get()
+        if focused_widget == self.context_text:
+            # Let the Text widget insert newline as normal
+            return None
+        # Otherwise, trigger append and prevent further propagation
+        self.append_data(event)
+        return "break"
+
+    def _on_ctrl_return_in_text(self, event):
+        """Called when Ctrl+Enter inside the Text widget: append instead of newline."""
+        self.append_data(event)
+        # Return "break" to prevent Text widget from inserting newline
+        return "break"
 
 
 # --- Text Capture and Hotkey Logic ---
