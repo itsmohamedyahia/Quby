@@ -195,7 +195,14 @@ class TextProcessorApp:
 
         self.context_text = ctk.CTkTextbox(self.root, wrap="word")
         self.context_text.grid(row=1, column=0, padx=10, pady=5, sticky="nsew")
-        self.context_text.tag_config("hover", background="#4A4A4A")
+
+        # FIX 2: Set hover background color based on current theme
+        if ctk.get_appearance_mode() == "Light":
+            hover_bg_color = "#E0EFFF"  # A light blue with good contrast for light mode
+        else:
+            hover_bg_color = "#4A4A4A"  # Original dark gray for dark mode
+        self.context_text.tag_config("hover", background=hover_bg_color)
+        
         self._last_hover_range = None
         self.context_text.bind("<Motion>", self._on_motion)
         self.context_text.bind("<Leave>", self._on_leave)
@@ -345,15 +352,36 @@ class TextProcessorApp:
             return None, None, None
 
     def _on_motion(self, event):
-        if self.term_entry.cget("state") == "disabled": return
+        # FIX 1: Only update hover state when the word under the cursor changes.
+        # This prevents the constant redrawing that causes the edit cursor to blink rapidly.
+        if self.term_entry.cget("state") == "disabled":
+            return
+
         word, start, end = self._get_word_at_mouse(event)
-        self._clear_hover_tag()
-        if word:
+        current_range = (start, end) if word else None
+
+        # Do nothing if the mouse is still over the same word or whitespace area
+        if current_range == self._last_hover_range:
+            return
+
+        # A change has occurred, so update the highlight.
+        # First, remove the highlight from the previous word.
+        if self._last_hover_range:
+            try:
+                self.context_text.tag_remove("hover", *self._last_hover_range)
+            except tk.TclError:
+                pass  # Ignore if text/widget state is inconsistent
+
+        # Then, add the highlight to the new word.
+        if current_range:
             self.context_text.configure(cursor="hand2")
-            self.context_text.tag_add("hover", start, end)
-            self._last_hover_range = (start, end)
+            self.context_text.tag_add("hover", *current_range)
         else:
+            # We moved to whitespace, so just ensure the cursor is normal
             self.context_text.configure(cursor="")
+            
+        # Finally, store the new range for the next motion event
+        self._last_hover_range = current_range
 
     def _on_leave(self, event):
         self.context_text.configure(cursor="")
