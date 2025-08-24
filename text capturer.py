@@ -13,6 +13,8 @@ import win32clipboard
 import string
 import json
 
+CAPTURE_FAILED_TEXT = "**Either you haven't captured any text or capturing has failed. Press the 'escape' key to close the window and try again.**"
+
 # --- New UI library ---
 try:
     import customtkinter as ctk
@@ -263,7 +265,7 @@ class TextProcessorApp:
 
     def set_captured_text(self, text):
         self.context_text.delete("1.0", "end")
-        self.context_text.insert("end", text if text else "--- CAPTURE FAILED ---")
+        self.context_text.insert("end", text if text else CAPTURE_FAILED_TEXT)
         self.term_entry.focus_set()
         self.root.deiconify()
         self.root.lift()
@@ -272,7 +274,7 @@ class TextProcessorApp:
 
     def update_content(self, new_text):
         self.context_text.delete("1.0", tk.END)
-        self.context_text.insert("1.0", new_text if new_text else "--- CAPTURE FAILED ---")
+        self.context_text.insert("1.0", new_text if new_text else CAPTURE_FAILED_TEXT)
         self.term_entry.delete(0, tk.END)
         self.root.deiconify()
         self.root.lift()
@@ -308,7 +310,7 @@ class TextProcessorApp:
     def append_data(self, event=None):
         mode = self.get_current_mode()
         context = self.context_text.get("1.0", tk.END).strip()
-        if "--- CAPTURE FAILED ---" in context or not context:
+        if CAPTURE_FAILED_TEXT in context or not context:
             self.close_window()
             return
         self._save_last_mode()
