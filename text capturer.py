@@ -193,14 +193,18 @@ class TextProcessorApp:
         self.term_entry = ctk.CTkEntry(self.top_frame)
         self.term_entry.grid(row=1, column=0, sticky="ew")
 
+        # --- MODIFIED: Added a variable to hold terms during learned mode ---
+        self._saved_terms = "" 
+        self._default_term_entry_color = self.term_entry.cget("fg_color")
+        self._locked_term_entry_color = ("gray80", "gray25") 
+
         self.context_text = ctk.CTkTextbox(self.root, wrap="word")
         self.context_text.grid(row=1, column=0, padx=10, pady=5, sticky="nsew")
 
-        # FIX 2: Set hover background color based on current theme
         if ctk.get_appearance_mode() == "Light":
-            hover_bg_color = "#E0EFFF"  # A light blue with good contrast for light mode
+            hover_bg_color = "#E0EFFF"
         else:
-            hover_bg_color = "#4A4A4A"  # Original dark gray for dark mode
+            hover_bg_color = "#4A4A4A"
         self.context_text.tag_config("hover", background=hover_bg_color)
         
         self._last_hover_range = None
@@ -335,11 +339,32 @@ class TextProcessorApp:
         except Exception as e:
             print("Error saving last mode:", e)
 
+    # --- MODIFIED: This entire method is replaced to handle saving/restoring terms ---
     def _update_ui_for_mode(self):
         is_learned = self.get_current_mode() == "learned"
-        self.term_entry.configure(state="disabled" if is_learned else "normal")
-        self.term_label.configure(text="Term(s) (not used in this mode)" if is_learned else "Term(s) (semicolon-separated):")
-        if is_learned: self.term_entry.delete(0, tk.END)
+        was_disabled = self.term_entry.cget("state") == "disabled"
+
+        self.term_label.configure(
+            text="Term(s) (not used in this mode)" if is_learned else "Term(s) (semicolon-separated):"
+        )
+
+        if is_learned:
+            # We are in learned mode.
+            if not was_disabled:  # Check if we JUST switched INTO learned mode.
+                self._saved_terms = self.term_entry.get() # Save the terms before clearing.
+            self.term_entry.delete(0, tk.END)
+            self.term_entry.configure(
+                state="disabled",
+                fg_color=self._locked_term_entry_color
+            )
+        else:
+            # We are NOT in learned mode (words or questions).
+            self.term_entry.configure(
+                state="normal",
+                fg_color=self._default_term_entry_color
+            )
+            if was_disabled: # Check if we JUST switched OUT OF learned mode.
+                self.term_entry.insert(0, self._saved_terms) # Restore the saved terms.
 
     def _get_word_at_mouse(self, event):
         try:
@@ -352,35 +377,27 @@ class TextProcessorApp:
             return None, None, None
 
     def _on_motion(self, event):
-        # FIX 1: Only update hover state when the word under the cursor changes.
-        # This prevents the constant redrawing that causes the edit cursor to blink rapidly.
         if self.term_entry.cget("state") == "disabled":
             return
 
         word, start, end = self._get_word_at_mouse(event)
         current_range = (start, end) if word else None
 
-        # Do nothing if the mouse is still over the same word or whitespace area
         if current_range == self._last_hover_range:
             return
 
-        # A change has occurred, so update the highlight.
-        # First, remove the highlight from the previous word.
         if self._last_hover_range:
             try:
                 self.context_text.tag_remove("hover", *self._last_hover_range)
             except tk.TclError:
-                pass  # Ignore if text/widget state is inconsistent
+                pass
 
-        # Then, add the highlight to the new word.
         if current_range:
             self.context_text.configure(cursor="hand2")
             self.context_text.tag_add("hover", *current_range)
         else:
-            # We moved to whitespace, so just ensure the cursor is normal
             self.context_text.configure(cursor="")
             
-        # Finally, store the new range for the next motion event
         self._last_hover_range = current_range
 
     def _on_leave(self, event):
