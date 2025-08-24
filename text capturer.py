@@ -103,6 +103,11 @@ def apply_ui_theme():
     theme = SETTINGS.get("ui_theme", "dark").lower()
     ctk.set_appearance_mode("Light" if theme == "light" else "Dark")
 
+    # --- BUG FIX: If the app window is open, notify it to update its theme-dependent styles. ---
+    global app_instance
+    if app_instance and hasattr(app_instance, 'root') and app_instance.root.winfo_exists():
+        app_instance.update_theme_dependent_styles()
+
 def save_settings():
     try:
         with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
@@ -194,19 +199,16 @@ class TextProcessorApp:
         self.term_entry.grid(row=1, column=0, sticky="ew")
 
         # --- MODIFIED: Added a variable to hold terms during learned mode ---
-        self._saved_terms = "" 
+        self._saved_terms = ""
         self._default_term_entry_color = self.term_entry.cget("fg_color")
-        self._locked_term_entry_color = ("gray80", "gray25") 
+        self._locked_term_entry_color = ("gray80", "gray25")
 
         self.context_text = ctk.CTkTextbox(self.root, wrap="word")
         self.context_text.grid(row=1, column=0, padx=10, pady=5, sticky="nsew")
 
-        if ctk.get_appearance_mode() == "Light":
-            hover_bg_color = "#E0EFFF"
-        else:
-            hover_bg_color = "#4A4A4A"
-        self.context_text.tag_config("hover", background=hover_bg_color)
-        
+        # --- BUG FIX: Moved color setting to its own method and call it here. ---
+        self.update_theme_dependent_styles()
+
         self._last_hover_range = None
         self.context_text.bind("<Motion>", self._on_motion)
         self.context_text.bind("<Leave>", self._on_leave)
@@ -236,6 +238,19 @@ class TextProcessorApp:
         self.root.bind("<Next>", self.switch_mode)
         self.root.bind("<Return>", self._on_return_pressed)
         self.root.bind("<Escape>", lambda e: self.close_window())
+
+    # --- BUG FIX: New method to handle theme-dependent style updates. ---
+    def update_theme_dependent_styles(self):
+        """Updates styles that depend on the current light/dark theme."""
+        if ctk.get_appearance_mode() == "Light":
+            # This is the cyan-like color for light mode
+            hover_bg_color = "#E0EFFF"
+        else:
+            # This is the gray color for dark mode
+            hover_bg_color = "#4A4A4A"
+        
+        # This will create the tag if it doesn't exist, or reconfigure it if it does.
+        self.context_text.tag_config("hover", background=hover_bg_color)
 
     def _force_foreground(self):
         try:
@@ -397,7 +412,7 @@ class TextProcessorApp:
             self.context_text.tag_add("hover", *current_range)
         else:
             self.context_text.configure(cursor="")
-            
+
         self._last_hover_range = current_range
 
     def _on_leave(self, event):
@@ -583,7 +598,7 @@ class SettingsWindow:
         if any(not v for v in new_hotkeys.values()):
             messagebox.showerror("Invalid hotkey", "Hotkeys cannot be empty.", parent=self.win)
             return
-        
+
         if any(new_hotkeys[k] != HOTKEYS.get(k) for k in new_hotkeys):
             HOTKEYS.update(new_hotkeys)
             save_hotkeys()
@@ -641,7 +656,7 @@ def create_tray_icon():
         img = Image.new('RGB', (64, 64), color='black')
         d = ImageDraw.Draw(img)
         d.text((10, 10), "TC", fill='white')
-    
+
     icon = pystray.Icon("text_capturer", img, "Text Capturer")
     tray_icon = TrayIconWrapper(icon)
     tray_icon.update_menu()
