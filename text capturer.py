@@ -12,8 +12,13 @@ import win32con
 import win32clipboard
 import string
 import json
+import database # Our new database handler
+import ai_processor
+import threading # We need this to run the AI call in the background
 
 CAPTURE_FAILED_TEXT = "**Either you haven't captured any text or capturing has failed. Press the 'escape' key to close the window and try again.**"
+
+dashboard_instance = None
 
 # --- New UI library ---
 try:
@@ -80,6 +85,8 @@ hotkey_handles = []
 
 app_instance = None
 tray_icon = None
+
+last_pending_snippet = {'id': None, 'timer': None}
 
 # -------------------------
 # Settings load/save
@@ -175,6 +182,15 @@ def register_hotkeys():
 # -------------------------
 # UI class
 # -------------------------
+def open_dashboard():
+    global dashboard_instance, hidden_root
+    if not (dashboard_instance and dashboard_instance.root.winfo_exists()):
+        # Pass the icon path to the dashboard
+        dashboard_ui.ICON_PATH = ICON_PATH
+        dashboard_instance = dashboard_ui.DashboardWindow(hidden_root)
+    else:
+        dashboard_instance.show()
+        
 class TextProcessorApp:
     def __init__(self, master, on_close_callback):
         self.root = ctk.CTkToplevel(master)
@@ -316,24 +332,48 @@ class TextProcessorApp:
         self._save_last_mode()
         file_path = os.path.join(BASE_NOTES_PATH, f"{mode}.txt")
         try:
-            with open(file_path, "a", encoding="utf-8") as f:
-                if mode == "words":
+            if mode == "words":
+                file_path = os.path.join(BASE_NOTES_PATH, f"{mode}.txt")
+                with open(file_path, "a", encoding="utf-8") as f:
                     terms = [t.strip() for t in self.term_entry.get().strip().split(";") if t.strip()]
                     processed_context = context
                     if terms:
                         for term in terms:
                             processed_context = processed_context.replace(term, f"**{term}**")
                     f.write(f"- [ ] {processed_context}\n")
-                elif mode == "questions":
+            elif mode == "questions":
+                file_path = os.path.join(BASE_NOTES_PATH, f"{mode}.txt")
+                with open(file_path, "a", encoding="utf-8") as f:
                     terms = [t.strip() for t in self.term_entry.get().strip().split(";") if t.strip()]
                     question = f"what does {', '.join([f'<{t}>' for t in terms])} mean in this context: {context}" if terms else context
                     f.write(f"- [ ] {question}\n")
-                elif mode == "learned":
-                    learnt_file_path = os.path.join(BASE_NOTES_PATH, "learnt.txt")
-                    with open(learnt_file_path, "a", encoding="utf-8") as lf:
-                        lf.write(context + "\n\n---\n\n")
+            elif mode == "learned":
+                global last_pending_snippet
+                
+                # If there's a snippet waiting in the buffer, process it now.
+                if last_pending_snippet['timer'] is not None:
+                    last_pending_snippet['timer'].cancel() # Cancel the old timer
+                    process_pending_snippet()
+
+                # Save the new snippet with 'pending' status.
+                # The database schema now sets this as the default.
+                snippet_id = database.add_snippet(context)
+
+                if snippet_id:
+                    print(f"Snippet saved as 'pending' with ID {snippet_id}. Starting 5s buffer...")
+                    
+                    # Store the new snippet's ID and create a timer
+                    last_pending_snippet['id'] = snippet_id
+                    timer = threading.Timer(5.0, process_pending_snippet)
+                    last_pending_snippet['timer'] = timer
+                    timer.start()
+
+                    # We can add a toast notification here later.
+                    # For now, the print statement is our feedback.
+                else:
+                    print("Failed to save snippet to database.")
         except Exception as e:
-            print("Error writing to file:", e)
+            print("Error during data processing:", e) # Made this message more generic
         self.close_window()
 
     def close_window(self):
@@ -510,12 +550,33 @@ def trigger_capture(is_manual_open=False):
         app_instance.set_captured_text(selected_text)
 
 def trigger_edit():
-    global app_instance
+    global app_instance, last_pending_snippet
+    
+    # If a snippet is in the buffer, cancel its processing timer.
+    if last_pending_snippet['timer'] is not None:
+        print(f"Edit requested. Cancelling processing for snippet ID {last_pending_snippet['id']}.")
+        last_pending_snippet['timer'].cancel()
+        last_pending_snippet['timer'] = None
+        # We don't clear the ID, so we can re-load it.
+
     if app_instance and app_instance.root.winfo_exists():
         app_instance.edit_context()
     else:
         app_instance = TextProcessorApp(hidden_root, on_app_closed)
-        app_instance.set_captured_text("")
+        # --- NEW: Load the pending snippet if it exists ---
+        if last_pending_snippet['id'] is not None:
+            conn = database.get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute("SELECT content FROM snippets WHERE id = ?", (last_pending_snippet['id'],))
+            row = cursor.fetchone()
+            conn.close()
+            if row:
+                app_instance.set_captured_text(row['content'])
+                # Now the user can edit it. If they close, we should cancel it.
+                # If they save again, the append_data logic will handle it.
+        else:
+             app_instance.set_captured_text("")
+        
         app_instance.edit_context()
 
 # -------------------------
@@ -663,6 +724,42 @@ def create_tray_icon():
     tray_icon = TrayIconWrapper(icon)
     tray_icon.update_menu()
     threading.Thread(target=icon.run, daemon=True).start()
+    
+    
+def process_pending_snippet():
+    """Finds the last pending snippet and sends it to the AI."""
+    global last_pending_snippet
+    if last_pending_snippet['id'] is None:
+        return
+
+    snippet_id = last_pending_snippet['id']
+    last_pending_snippet['id'] = None # Clear it so we don't process it again
+    last_pending_snippet['timer'] = None
+
+    # --- NEW DATABASE FUNCTION NEEDED ---
+    # We need a way to get the snippet content and update its status.
+    conn = database.get_db_connection()
+    cursor = conn.cursor()
+    
+    # Get the content
+    cursor.execute("SELECT content FROM snippets WHERE id = ?", (snippet_id,))
+    row = cursor.fetchone()
+    
+    if row:
+        # Mark as processed and trigger AI
+        cursor.execute("UPDATE snippets SET status = 'processed' WHERE id = ?", (snippet_id,))
+        conn.commit()
+        conn.close()
+        
+        print(f"Buffer time expired. Processing snippet ID {snippet_id}...")
+        context = row['content']
+        processing_thread = threading.Thread(
+            target=ai_processor.process_snippet,
+            args=(snippet_id, context)
+        )
+        processing_thread.start()
+    else:
+        conn.close()
 
 # -------------------------
 # Main

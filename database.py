@@ -22,7 +22,8 @@ def create_tables():
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         content TEXT NOT NULL,
         tags TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        status TEXT DEFAULT 'pending' NOT NULL CHECK(status IN ('pending', 'processed', 'cancelled'))
     )
     ''')
     print("Table 'snippets' is ready.")
@@ -62,6 +63,19 @@ def add_snippet(content, tags=""):
     print(f"Successfully added snippet with ID: {new_id}")
     return new_id # Return the ID so we can use it later
 
+def get_due_card_count():
+    """Efficiently counts the number of learning items due for review."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    now = datetime.datetime.now()
+    cursor.execute(
+        "SELECT COUNT(id) FROM learning_items WHERE srs_due_date <= ?",
+        (now,)
+    )
+    # fetchone() will return a tuple like (15,), so we get the first element
+    count = cursor.fetchone()[0]
+    conn.close()
+    return count
 # --- We will add more functions here later, like add_learning_item, get_due_cards, etc. ---
 
 # This part ensures that when you run this file directly, it sets up the database.
