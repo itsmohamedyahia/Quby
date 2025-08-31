@@ -2,3 +2,4 @@ last_mode.txt
 build
 dist
 *.spec
+__pycache__
