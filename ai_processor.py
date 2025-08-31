@@ -250,7 +250,7 @@ def handle_maturation(item_id):
             if 'question' in qa_pair and 'answer' in qa_pair:
                 # Create a new "synthesis snippet" to hold the new tags
                 new_content = f"Synthesized from items #{item['id']} and #{partner['id']}.\n\nQuestion: {qa_pair['question']}"
-                new_snippet_id = database.add_snippet(new_content, tags_string=tags_string)
+                new_snippet_id = database.add_snippet(new_content, tags=tags_string)
                 
                 new_level = item['learning_level'] + 1
                 

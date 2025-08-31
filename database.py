@@ -13,7 +13,36 @@ def get_db_connection():
     conn.row_factory = sqlite3.Row
     return conn
 
+def get_all_unique_tags():
+    """Fetches a list of all unique tag names from the database."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT name FROM tags ORDER BY name")
+    tags = [row['name'] for row in cursor.fetchall()]
+    conn.close()
+    return tags
 
+def delete_learning_items_by_ids(item_ids):
+    """Deletes a list of learning items from the database by their IDs."""
+    if not item_ids:
+        return 0
+    
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    # The `?` placeholder syntax expands to the number of items in the list,
+    # which is a secure way to handle a variable number of inputs.
+    placeholders = ', '.join('?' for _ in item_ids)
+    query = f"DELETE FROM learning_items WHERE id IN ({placeholders})"
+    
+    cursor.execute(query, item_ids)
+    
+    deleted_count = cursor.rowcount
+    conn.commit()
+    conn.close()
+    
+    print(f"Deleted {deleted_count} learning items from the database.")
+    return deleted_count
 
 def get_due_learning_items(limit=20):
     """
@@ -148,27 +177,40 @@ def archive_learning_item(item_id, reason=""):
     print(f"  -> Archived item {item_id}. Reason: {reason}")
     
 
-def add_snippet(content, tags_string=""):
-    """Adds a new raw snippet and its tags to the database."""
+def add_snippet(content, tags=""):
+    """Adds a new raw snippet and its tags to the database using the normalized schema.
+
+    Accepts tags as a comma-separated string (e.g. "tag1, tag2").
+    """
     conn = get_db_connection()
     cursor = conn.cursor()
-    
+
     # Add the snippet content first
     cursor.execute("INSERT INTO snippets (content) VALUES (?)", (content,))
     snippet_id = cursor.lastrowid
 
-    # Now, handle the tags
-    if tags_string:
-        tags = [tag.strip() for tag in tags_string.split(',') if tag.strip()]
-        for tag_name in tags:
-            # Find the tag's ID, or create the tag if it doesn't exist
+    # Now, handle the tags if they were provided
+    if tags:
+        # Split the string into a list of clean tag names
+        tag_names = [tag.strip() for tag in tags.split(',') if tag.strip()]
+
+        for tag_name in tag_names:
+            # Ensure tag exists
             cursor.execute("INSERT OR IGNORE INTO tags (name) VALUES (?)", (tag_name,))
+
+            # Get the ID of the tag (whether it was new or existing)
             cursor.execute("SELECT id FROM tags WHERE name = ?", (tag_name,))
             tag_result = cursor.fetchone()
+
             if tag_result:
-                tag_id = tag_result['id']
-                # Link the snippet to the tag
-                cursor.execute("INSERT OR IGNORE INTO snippet_tags (snippet_id, tag_id) VALUES (?, ?)", (snippet_id, tag_id))
+                # If your connection is using sqlite3.Row you can do tag_result['id'],
+                # otherwise use index 0 which is universal.
+                tag_id = tag_result[0] if isinstance(tag_result, tuple) else tag_result['id']
+                # Link the snippet to the tag in the snippet_tags table
+                cursor.execute(
+                    "INSERT OR IGNORE INTO snippet_tags (snippet_id, tag_id) VALUES (?, ?)",
+                    (snippet_id, tag_id)
+                )
 
     conn.commit()
     conn.close()

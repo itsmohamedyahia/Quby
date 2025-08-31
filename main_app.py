@@ -71,6 +71,7 @@ SETTINGS = {
 }
 SETTINGS_FILE = os.path.join(SCRIPT_DIR, "settings.conf")
 LAST_MODE_FILE = os.path.join(SCRIPT_DIR, "last_mode.txt")
+LAST_TAGS_FILE = os.path.join(SCRIPT_DIR, "last_tags.txt") # ADD THIS
 
 # Hotkeys persistence
 HOTKEYS_FILE = os.path.join(SCRIPT_DIR, "hotkeys.conf")
@@ -107,10 +108,10 @@ Example format:
 }}
 ]
 Not a good example:
-{
+{{
 "question": "What is the axilla and what is its general shape?",
 "answer": "The axilla is an irregularly shaped pyramidal area formed by muscles and bones of the shoulder and the lateral surface of the thoracic wall. It is located between the upper limb and the thorax."
-}
+}}
 Reason: the answer includes the location of the axilla and this was not asked in the question. also, "what is the axilla" could be answered without mentioning what it is formed by. It wouldn't be clear if the user answered incorrectly if he didn't mention those details as they were not asked. Questions and answers should be direct.
 Here's the text:
 
@@ -125,10 +126,10 @@ Example format:
 }}
 
 Not a good example:
-{
+{{
 "question": "What is the axilla and what is its general shape?",
 "answer": "The axilla is an irregularly shaped pyramidal area formed by muscles and bones of the shoulder and the lateral surface of the thoracic wall. It is located between the upper limb and the thorax."
-}
+}}
 
 Reason: the answer includes the location of the axilla and this was not asked in the question. also, "what is the axilla" could be answered without mentioning what it is formed by. It wouldn't be clear if the user answered incorrectly if he didn't mention those details as they were not asked. Questions and answers should be direct.
 
@@ -289,6 +290,18 @@ class TextProcessorApp:
         self.tag_label = ctk.CTkLabel(self.top_frame, text="Tags (comma-separated):", anchor="w")
         self.tag_label.grid(row=2, column=0, sticky="w", pady=(5, 2))
         self.tag_entry = ctk.CTkEntry(self.top_frame, placeholder_text="e.g., python, srs, history")
+        # --- Autocomplete and Tag Memory Logic ---
+        self.all_tags = [] # Will be populated
+        self.last_tags = ""
+        self._load_last_tags()
+        self.tag_entry.insert(0, self.last_tags)
+
+        # Bind events for the new features
+        self.tag_entry.bind("<FocusOut>", self._on_tags_focus_out)
+        self.tag_entry.bind("<KeyRelease>", self._on_tags_key_release)
+        # We return "break" for Tab to prevent the default focus-switching behavior
+        self.tag_entry.bind("<Tab>", lambda e: (self._on_tab_complete(e), "break")[1])
+
         self.tag_entry.grid(row=3, column=0, sticky="ew")
 
         # Increase window height to fit the new fields
@@ -407,7 +420,25 @@ class TextProcessorApp:
         if CAPTURE_FAILED_TEXT in context or not context:
             self.close_window()
             return
+        
+        # (Inside append_data, after the CAPTURE_FAILED_TEXT check)
+        tags = self.tag_entry.get().strip()
+
+        # --- NEW: Confirmation for empty tags in relevant modes ---
+        if mode in ["questions", "learned"] and not tags:
+            user_confirmed = messagebox.askyesno(
+                "No Tags Provided",
+                "You haven't provided any tags. This makes it harder to find and synthesize this knowledge later.\n\nAre you sure you want to continue without tags?",
+                icon='warning',
+                parent=self.root
+            )
+            if not user_confirmed:
+                print("User cancelled append due to no tags.")
+                # Don't close the window, let the user add tags.
+                return 
+        
         self._save_last_mode()
+        self._save_last_tags()
         file_path = os.path.join(BASE_NOTES_PATH, f"{mode}.txt")
         try:
             if mode == "words":
@@ -435,9 +466,8 @@ class TextProcessorApp:
 
                 # Save the new snippet with 'pending' status.
                 # The database schema now sets this as the default.
-                tags = self.tag_entry.get().strip().lower()
-                snippet_id = database.add_snippet(context, tags_string=tags) # MUST use tags_string=
-                
+                snippet_id = database.add_snippet(context, tags=tags.lower())
+                                
                 if snippet_id:
                     print(f"Snippet saved as 'pending' with ID {snippet_id}. Starting 5s buffer...")
                     
@@ -477,31 +507,104 @@ class TextProcessorApp:
 
     # --- MODIFIED: This entire method is replaced to handle saving/restoring terms ---
     def _update_ui_for_mode(self):
-        is_learned = self.get_current_mode() == "learned"
+        current_mode = self.get_current_mode()
+        is_learned = current_mode == "learned"
+        is_words = current_mode == "words"
         was_disabled = self.term_entry.cget("state") == "disabled"
 
+        # --- Term Entry Logic (as before) ---
         self.term_label.configure(
             text="Term(s) (not used in this mode)" if is_learned else "Term(s) (semicolon-separated):"
         )
-
         if is_learned:
-            # We are in learned mode.
-            if not was_disabled:  # Check if we JUST switched INTO learned mode.
-                self._saved_terms = self.term_entry.get() # Save the terms before clearing.
+            if not was_disabled:
+                self._saved_terms = self.term_entry.get()
             self.term_entry.delete(0, tk.END)
-            self.term_entry.configure(
-                state="disabled",
-                fg_color=self._locked_term_entry_color
-            )
+            self.term_entry.configure(state="disabled", fg_color=self._locked_term_entry_color)
         else:
-            # We are NOT in learned mode (words or questions).
-            self.term_entry.configure(
-                state="normal",
-                fg_color=self._default_term_entry_color
-            )
-            if was_disabled: # Check if we JUST switched OUT OF learned mode.
-                self.term_entry.insert(0, self._saved_terms) # Restore the saved terms.
+            self.term_entry.configure(state="normal", fg_color=self._default_term_entry_color)
+            if was_disabled:
+                self.term_entry.insert(0, self._saved_terms)
+        
+        # --- NEW: Smart Tag Box Logic ---
+        # Get the previously displayed mode before the switch happened
+        # We can infer this by checking the term_entry's previous state
+        previous_mode_was_words = self.term_label.cget('text') == "Term(s) (semicolon-separated):" and not was_disabled
+        
+        if is_words:
+            # If we are now in 'words' mode, set the tag to 'vocabulary'
+            self.tag_entry.delete(0, tk.END)
+            self.tag_entry.insert(0, "vocabulary")
+        elif previous_mode_was_words:
+            # If we just switched AWAY from 'words' mode, clear the 'vocabulary' tag
+            # to allow the user to enter their own.
+            self.tag_entry.delete(0, tk.END)
+    
+    # --- New Tagging Methods ---
 
+    def _load_last_tags(self):
+        """Loads the last used tags and all existing tags from the DB."""
+        try:
+            with open(LAST_TAGS_FILE, "r", encoding="utf-8") as f:
+                self.last_tags = f.read().strip()
+        except FileNotFoundError:
+            self.last_tags = "" # No last tags yet
+        
+        # Populate the list for autocomplete
+        self.all_tags = database.get_all_unique_tags()
+        print(f"Loaded {len(self.all_tags)} unique tags for autocomplete.")
+
+    def _save_last_tags(self):
+        """Saves the current tags to the last_tags file."""
+        current_tags = self.tag_entry.get().strip()
+        try:
+            with open(LAST_TAGS_FILE, "w", encoding="utf-8") as f:
+                f.write(current_tags)
+        except Exception as e:
+            print(f"Error saving last tags: {e}")
+
+    def _on_tags_focus_out(self, event=None):
+        """Auto-add a comma when the user clicks away from the tag entry."""
+        current_text = self.tag_entry.get()
+        # Add comma only if there's text and it doesn't end with a comma or space
+        if current_text and not current_text.endswith((',', ' ', ', ')):
+            self.tag_entry.insert("end", ", ")
+        
+    def _on_tags_key_release(self, event=None):
+        """Placeholder for any future key-based logic."""
+        # We could add live suggestions here later, but for now it's not needed.
+        pass
+
+    def _on_tab_complete(self, event=None):
+        """Handles the Tab key press for tag autocompletion."""
+        current_text = self.tag_entry.get()
+        cursor_pos = self.tag_entry.index(ctk.INSERT)
+        
+        # Find the start of the current tag the cursor is in
+        start_of_tag = current_text.rfind(',', 0, cursor_pos) + 1
+        # Trim leading spaces
+        while start_of_tag < len(current_text) and current_text[start_of_tag] == ' ':
+            start_of_tag += 1
+            
+        tag_prefix = current_text[start_of_tag:cursor_pos].lower()
+
+        if not tag_prefix:
+            return # Nothing to complete
+
+        # Find the first matching tag
+        for tag in self.all_tags:
+            if tag.lower().startswith(tag_prefix):
+                # Found a match!
+                completion = tag[len(tag_prefix):] # The part we need to add
+                
+                # Replace the prefix with the full tag
+                self.tag_entry.delete(start_of_tag, cursor_pos)
+                self.tag_entry.insert(start_of_tag, tag)
+                
+                # Add a comma and space for the next tag
+                self.tag_entry.insert("end", ", ")
+                return # Stop after the first match
+            
     def _get_word_at_mouse(self, event):
         try:
             index = self.context_text.index(f"@{event.x},{event.y}")
@@ -608,16 +711,41 @@ def trigger_capture(is_manual_open=False):
         try:
             with open(LAST_MODE_FILE, "r", encoding="utf-8") as f: last_mode = f.read().strip()
         except Exception: pass
+        
         if last_mode == "learned":
             selected_text = capture_selected_text()
             if selected_text:
+                # --- NEW: Headless Tag Check ---
+                # We get the last used tags, which is our best guess for what the user wants.
+                last_tags = ""
                 try:
-                    os.makedirs(BASE_NOTES_PATH, exist_ok=True)
-                    with open(os.path.join(BASE_NOTES_PATH, "learnt.txt"), "a", encoding="utf-8") as f:
-                        f.write(selected_text + "\n\n---\n\n")
-                    print("Headless append successful.")
-                except Exception as e: print("Headless append failed:", e)
-            else: print("Capture for headless append failed (no text).")
+                    with open(LAST_TAGS_FILE, "r", encoding="utf-8") as f:
+                        last_tags = f.read().strip()
+                except FileNotFoundError:
+                    pass
+                
+                # If the last used tags are empty, we must ask for confirmation.
+                if not last_tags:
+                    if not headless_confirm_no_tags():
+                        print("Headless append cancelled by user (no tags).")
+                        return # Stop the process
+                
+                # If we proceed, save the snippet to the database
+                try:
+                    snippet_id = database.add_snippet(selected_text, tags=last_tags.lower())
+                    if snippet_id:
+                        print(f"Headless snippet saved to database with ID {snippet_id} and tags '{last_tags}'. Triggering AI processing...")
+                        processing_thread = threading.Thread(
+                            target=ai_processor.process_snippet,
+                            args=(snippet_id, selected_text)
+                        )
+                        processing_thread.start()
+                    else:
+                        print("Headless append to database failed.")
+                except Exception as e:
+                    print("Headless append failed:", e)
+            else:
+                print("Capture for headless append failed (no text).")
             return
 
     if app_instance and app_instance.root.winfo_exists():
@@ -667,6 +795,7 @@ class SettingsWindow:
     def __init__(self, master):
         self.win = ctk.CTkToplevel(master)
         self.win.title("Settings")
+        
         if os.path.exists(ICON_PATH):
             try: self.win.iconbitmap(ICON_PATH)
             except Exception: pass
@@ -707,7 +836,7 @@ class SettingsWindow:
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.win.transient(master)
         self.win.grab_set()
-
+         
     def populate_general_tab(self, tab):
         tab.grid_columnconfigure(1, weight=1)
         
@@ -805,58 +934,67 @@ class SettingsWindow:
         self.win.destroy()
 
     def apply(self):
-        # --- MODIFIED: Refactored logic for clarity and correctness ---
-        settings_were_changed = False
-        hotkeys_were_changed = False
+        # --- A single, unified apply logic ---
+        
+        # Flags to track what has changed
+        general_settings_changed = False
+        hotkeys_changed = False
+        ai_config_changed = False
 
-        # 1. Check for theme change
-        if self.theme_var.get() != SETTINGS["ui_theme"]:
+        # --- 1. Check and stage General Settings ---
+        if self.theme_var.get() != SETTINGS.get("ui_theme", "dark"):
             SETTINGS["ui_theme"] = self.theme_var.get()
-            apply_ui_theme()  # This applies the change visually
-            settings_were_changed = True
+            general_settings_changed = True
 
-        # 2. Check for other settings changes
         if self.no_gui_var.get() != SETTINGS["no_gui_in_learned_mode"]:
             SETTINGS["no_gui_in_learned_mode"] = self.no_gui_var.get()
-            settings_were_changed = True
+            general_settings_changed = True
 
-        # 3. Save general settings if they were modified
-        if settings_were_changed:
-            save_settings()
-
-        # 4. Handle hotkey changes
+        # --- 2. Check and stage Hotkey Settings ---
         new_hotkeys = {k: e.get().strip().lower() for k, e in self.entries.items()}
         if any(not v for v in new_hotkeys.values()):
             messagebox.showerror("Invalid hotkey", "Hotkeys cannot be empty.", parent=self.win)
             return
         
         if any(new_hotkeys[k] != HOTKEYS.get(k) for k in new_hotkeys):
+            hotkeys_changed = True
+
+        # --- 3. Check and stage AI Config Settings ---
+        if self.ai_model_entry.get().strip() != AI_CONFIG["model_name"]:
+            ai_config_changed = True
+        if self.atomic_prompt_text.get("1.0", "end").strip() != AI_CONFIG["atomic_prompt"]:
+            ai_config_changed = True
+        if self.synthesis_prompt_text.get("1.0", "end").strip() != AI_CONFIG["synthesis_prompt"]:
+            ai_config_changed = True
+
+        # --- 4. Now, apply all staged changes if any were detected ---
+        
+        if not (general_settings_changed or hotkeys_changed or ai_config_changed):
+            messagebox.showinfo("No Changes", "No changes were detected.", parent=self.win)
+            return
+
+        if general_settings_changed:
+            save_settings()
+            apply_ui_theme() # Apply theme change visually
+            if tray_icon: tray_icon.update_menu() # Update tray text
+            print("General settings saved.")
+
+        if hotkeys_changed:
             HOTKEYS.update(new_hotkeys)
             save_hotkeys()
-            hidden_root.after(0, register_hotkeys)
-            hotkeys_were_changed = True
-
-        # 5. Show a final, accurate message to the user
-        if settings_were_changed and hotkeys_were_changed:
-            messagebox.showinfo("Success", "Settings and Hotkeys have been updated.", parent=self.win)
-        elif settings_were_changed:
-            messagebox.showinfo("Success", "Settings have been updated.", parent=self.win)
-        elif hotkeys_were_changed:
-            messagebox.showinfo("Success", "Hotkeys have been updated.", parent=self.win)
-        else:
-            # Optionally, inform the user that no changes were detected.
-            # You can also comment this out if you prefer no message in this case.
-            messagebox.showinfo("No Changes", "No changes were detected.", parent=self.win)
-        
-        # --- Save AI Settings ---
-        AI_CONFIG["model_name"] = self.ai_model_entry.get().strip()
-        AI_CONFIG["atomic_prompt"] = self.atomic_prompt_text.get("1.0", "end").strip()
-        AI_CONFIG["synthesis_prompt"] = self.synthesis_prompt_text.get("1.0", "end").strip()
-        save_ai_config()
-
-        # Let's adjust the final message
-        messagebox.showinfo("Saved", "Settings saved successfully.", parent=self.win)
+            hidden_root.after(0, register_hotkeys) # Re-register the new hotkeys
+            print("Hotkeys saved.")
             
+        if ai_config_changed:
+            AI_CONFIG["model_name"] = self.ai_model_entry.get().strip()
+            AI_CONFIG["atomic_prompt"] = self.atomic_prompt_text.get("1.0", "end").strip()
+            AI_CONFIG["synthesis_prompt"] = self.synthesis_prompt_text.get("1.0", "end").strip()
+            save_ai_config()
+            print("AI Config saved.")
+
+        # --- 5. Show a single, final confirmation message ---
+        messagebox.showinfo("Success", "All changes have been saved successfully.", parent=self.win)
+           
     def reset_defaults(self):
         # General
         self.theme_var.set("dark")
@@ -985,6 +1123,24 @@ def process_pending_snippet():
         processing_thread.start()
     else:
         conn.close()
+
+def headless_confirm_no_tags():
+    """Creates a simple, temporary Tkinter window to ask for confirmation."""
+    root = tk.Tk()
+    root.withdraw() # Hide the main window
+    
+    # Center the messagebox on the screen
+    root.geometry("1x1+"+str(root.winfo_screenwidth()//2)+"+"+str(root.winfo_screenheight()//2))
+    
+    confirmed = messagebox.askyesno(
+        "No Tags Provided (Headless)",
+        "You are about to save a snippet in headless mode without any tags.\n\nAre you sure you want to continue?",
+        icon='warning',
+        parent=root # Attach to our temporary root
+    )
+    
+    root.destroy()
+    return confirmed
 
 # -------------------------
 # Main
