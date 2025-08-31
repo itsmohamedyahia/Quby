@@ -15,6 +15,7 @@ import json
 import database # Our new database handler
 import ai_processor
 import threading # We need this to run the AI call in the background
+import dashboard_ui
 
 CAPTURE_FAILED_TEXT = "**Either you haven't captured any text or capturing has failed. Press the 'escape' key to close the window and try again.**"
 
@@ -88,6 +89,55 @@ tray_icon = None
 
 last_pending_snippet = {'id': None, 'timer': None}
 
+
+# --- AI Settings ---
+AI_CONFIG_FILE = os.path.join(SCRIPT_DIR, "ai_config.json")
+DEFAULT_AI_CONFIG = {
+    "model_name": "gemini-2.5-flash-lite",
+    "atomic_prompt": """Extract questions out of the text below. The questions collectively, not necessarily singularly, should test all the information in the text. The answer should  Present the output as a JSON array of objects, where each object has a "question" key and an "answer" key.
+Example format:
+[
+{{
+"question": "What is the capital of France?",
+"answer": "The capital of France is Paris."
+}},
+{{
+"question": "What is the main function of a CPU?",
+"answer": "The main function of a Central Processing Unit (CPU) is to execute instructions and perform calculations."
+}}
+]
+Not a good example:
+{
+"question": "What is the axilla and what is its general shape?",
+"answer": "The axilla is an irregularly shaped pyramidal area formed by muscles and bones of the shoulder and the lateral surface of the thoracic wall. It is located between the upper limb and the thorax."
+}
+Reason: the answer includes the location of the axilla and this was not asked in the question. also, "what is the axilla" could be answered without mentioning what it is formed by. It wouldn't be clear if the user answered incorrectly if he didn't mention those details as they were not asked. Questions and answers should be direct.
+Here's the text:
+
+{text_snippet}""",
+    "synthesis_prompt": """Below are two cards that I have mastered. I want to create a higher-level card that tests the info of both those cards. The new question can be just one that tests the info in both cards, a case scenario (but that doesn't need knowledge of other concepts outside of the cards), a multiple choice question with choices being part of the question key, or a just a harder question.
+
+Present the output as a single JSON object with a "question" key and an "answer" key.
+Example format:
+{{
+"question": "A developer needs to process a 10GB log file to find lines containing 'ERROR' on a machine with limited RAM. Should they use a list comprehension or a generator expression, and why?",
+"answer": "They should use a generator expression. While a list comprehension would also work, it would first load all matching lines into memory, likely causing a MemoryError. A generator expression creates an iterator, processing one line at a time, making it highly memory-efficient and suitable for large files."
+}}
+
+Not a good example:
+{
+"question": "What is the axilla and what is its general shape?",
+"answer": "The axilla is an irregularly shaped pyramidal area formed by muscles and bones of the shoulder and the lateral surface of the thoracic wall. It is located between the upper limb and the thorax."
+}
+
+Reason: the answer includes the location of the axilla and this was not asked in the question. also, "what is the axilla" could be answered without mentioning what it is formed by. It wouldn't be clear if the user answered incorrectly if he didn't mention those details as they were not asked. Questions and answers should be direct.
+
+
+{facts}"""
+}
+AI_CONFIG = DEFAULT_AI_CONFIG.copy()
+
+
 # -------------------------
 # Settings load/save
 # -------------------------
@@ -153,6 +203,27 @@ def toggle_no_gui_setting():
     if tray_icon:
         tray_icon.update_menu()
 
+def load_ai_config():
+    global AI_CONFIG
+    try:
+        with open(AI_CONFIG_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            if isinstance(data, dict):
+                # Ensure all keys from default are present
+                for key in DEFAULT_AI_CONFIG:
+                    AI_CONFIG[key] = data.get(key, DEFAULT_AI_CONFIG[key])
+    except (FileNotFoundError, json.JSONDecodeError):
+        save_ai_config() # Create the file if it doesn't exist or is invalid
+    except Exception as e:
+        print(f"Error loading AI config: {e}")
+
+def save_ai_config():
+    try:
+        with open(AI_CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(AI_CONFIG, f, indent=2)
+    except Exception as e:
+        print(f"Error saving AI config: {e}")
+        
 # -------------------------
 # Register/Unregister hotkeys
 # -------------------------
@@ -215,6 +286,13 @@ class TextProcessorApp:
         self.term_label.grid(row=0, column=0, sticky="w", pady=(0, 2))
         self.term_entry = ctk.CTkEntry(self.top_frame)
         self.term_entry.grid(row=1, column=0, sticky="ew")
+        self.tag_label = ctk.CTkLabel(self.top_frame, text="Tags (comma-separated):", anchor="w")
+        self.tag_label.grid(row=2, column=0, sticky="w", pady=(5, 2))
+        self.tag_entry = ctk.CTkEntry(self.top_frame, placeholder_text="e.g., python, srs, history")
+        self.tag_entry.grid(row=3, column=0, sticky="ew")
+
+        # Increase window height to fit the new fields
+        self.root.geometry("450x420")
 
         # --- MODIFIED: Added a variable to hold terms during learned mode ---
         self._saved_terms = ""
@@ -357,8 +435,9 @@ class TextProcessorApp:
 
                 # Save the new snippet with 'pending' status.
                 # The database schema now sets this as the default.
-                snippet_id = database.add_snippet(context)
-
+                tags = self.tag_entry.get().strip().lower()
+                snippet_id = database.add_snippet(context, tags_string=tags) # MUST use tags_string=
+                
                 if snippet_id:
                     print(f"Snippet saved as 'pending' with ID {snippet_id}. Starting 5s buffer...")
                     
@@ -596,87 +675,203 @@ class SettingsWindow:
         self.win.grid_columnconfigure(0, weight=1)
         self.win.grid_rowconfigure(0, weight=1)
 
-        self.scroll_frame = ctk.CTkScrollableFrame(self.win, label_text="Options")
-        self.scroll_frame.grid(row=0, column=0, padx=10, pady=(10, 0), sticky="nsew")
-        self.scroll_frame.grid_columnconfigure(1, weight=1)
+        # --- Create Tab View ---
+        self.tab_view = ctk.CTkTabview(self.win)
+        self.tab_view.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
+        self.tab_view.add("General")
+        self.tab_view.add("Capturer")
+        self.tab_view.add("AI")
+        self.tab_view.add("Review") # Placeholder for future
+        
+        # --- Populate Tabs ---
+        self.populate_general_tab(self.tab_view.tab("General"))
+        self.populate_capturer_tab(self.tab_view.tab("Capturer"))
+        self.populate_ai_tab(self.tab_view.tab("AI"))
+        
+        # --- Review Tab is empty for now ---
+        ctk.CTkLabel(self.tab_view.tab("Review"), text="Review settings will be available here in a future update.").pack(expand=True, padx=20, pady=20)
 
-        self.entries = {}
-        row = 0
 
-        ctk.CTkLabel(self.scroll_frame, text="UI Theme:", anchor="w").grid(row=row, column=0, padx=10, pady=(10, 5), sticky="w")
-        self.theme_var = ctk.StringVar(value=SETTINGS["ui_theme"])
-        theme_frame = ctk.CTkFrame(self.scroll_frame, fg_color="transparent")
-        theme_frame.grid(row=row, column=1, columnspan=2, padx=6, sticky="ew")
-        ctk.CTkRadioButton(theme_frame, text="Dark", variable=self.theme_var, value="dark").pack(side="left", padx=5)
-        ctk.CTkRadioButton(theme_frame, text="Light", variable=self.theme_var, value="light").pack(side="left", padx=5)
-        row += 1
-        ctk.CTkLabel(self.scroll_frame, text="", anchor="w").grid(row=row, column=0, pady=(5, 8))
-        row += 1
-        ctk.CTkLabel(self.scroll_frame, text="Edit hotkeys (e.g., 'ctrl+alt+s'):", anchor="w").grid(row=row, column=0, columnspan=3, padx=10, pady=(0, 8), sticky="w")
-        row += 1
-
-        hotkey_labels = {
-            "capture": "Capture selected text", "manual": "Open blank editor",
-            "toggle": "Toggle No-GUI Mode", "edit": "Edit context / Focus"
-        }
-        for key, label in hotkey_labels.items():
-            ctk.CTkLabel(self.scroll_frame, text=label, anchor="w").grid(row=row, column=0, padx=10, pady=5, sticky="w")
-            e = ctk.CTkEntry(self.scroll_frame)
-            e.grid(row=row, column=1, padx=6, sticky="ew")
-            e.insert(0, HOTKEYS.get(key, DEFAULT_HOTKEYS[key]))
-            self.entries[key] = e
-            btn = ctk.CTkButton(self.scroll_frame, text="Default", width=80, command=lambda k=key, entry=e: (entry.delete(0, "end"), entry.insert(0, DEFAULT_HOTKEYS[k])))
-            btn.grid(row=row, column=2, padx=(0, 10))
-            row += 1
-
-        ctk.CTkLabel(self.scroll_frame, text="", anchor="w").grid(row=row, column=0, pady=(5, 5))
-        row += 1
-        self.no_gui_var = ctk.BooleanVar(value=SETTINGS["no_gui_in_learned_mode"])
-        ctk.CTkCheckBox(self.scroll_frame, text="No GUI in Learned Mode", variable=self.no_gui_var).grid(row=row, column=0, columnspan=2, padx=10, sticky="w")
-        row += 1
-
+        # --- Bottom Buttons ---
         btn_frame = ctk.CTkFrame(self.win, fg_color="transparent")
-        btn_frame.grid(row=1, column=0, pady=15)
-        ctk.CTkButton(btn_frame, text="Apply", command=self.apply).pack(side="left", padx=6)
-        ctk.CTkButton(btn_frame, text="Reset to Defaults", command=self.reset_defaults).pack(side="left", padx=6)
-        ctk.CTkButton(btn_frame, text="Close", command=self.close, fg_color="#5A5A5A").pack(side="left", padx=6)
+        btn_frame.grid(row=1, column=0, pady=15, sticky="ew")
+        btn_frame.grid_columnconfigure(0, weight=1) # Center the buttons
+        
+        inner_btn_frame = ctk.CTkFrame(btn_frame, fg_color="transparent")
+        inner_btn_frame.grid(row=0, column=0)
+
+        ctk.CTkButton(inner_btn_frame, text="Apply", command=self.apply).pack(side="left", padx=6)
+        ctk.CTkButton(inner_btn_frame, text="Reset to Defaults", command=self.reset_defaults).pack(side="left", padx=6)
+        ctk.CTkButton(inner_btn_frame, text="Close", command=self.close, fg_color="#5A5A5A").pack(side="left", padx=6)
 
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.win.transient(master)
         self.win.grab_set()
 
+    def populate_general_tab(self, tab):
+        tab.grid_columnconfigure(1, weight=1)
+        
+        # UI Theme
+        ctk.CTkLabel(tab, text="UI Theme:", anchor="w").grid(row=0, column=0, padx=10, pady=(15, 10), sticky="w")
+        self.theme_var = ctk.StringVar(value=SETTINGS.get("ui_theme", "dark"))
+        theme_frame = ctk.CTkFrame(tab, fg_color="transparent")
+        theme_frame.grid(row=0, column=1, columnspan=2, padx=6, sticky="ew")
+        ctk.CTkRadioButton(theme_frame, text="Dark", variable=self.theme_var, value="dark").pack(side="left", padx=5)
+        ctk.CTkRadioButton(theme_frame, text="Light", variable=self.theme_var, value="light").pack(side="left", padx=5)
+
+    def populate_capturer_tab(self, tab):
+        tab.grid_columnconfigure(1, weight=1)
+        row = 0
+        
+        # No GUI Checkbox
+        self.no_gui_var = ctk.BooleanVar(value=SETTINGS["no_gui_in_learned_mode"])
+        ctk.CTkCheckBox(tab, text="Enable No-GUI mode for Snippets", variable=self.no_gui_var).grid(row=row, column=0, columnspan=2, padx=10, pady=15, sticky="w")
+        row += 1
+
+        # Hotkeys Section
+        ctk.CTkLabel(tab, text="Edit hotkeys (e.g., 'ctrl+alt+s'):", anchor="w").grid(row=row, column=0, columnspan=3, padx=10, pady=(15, 8), sticky="w")
+        row += 1
+
+        self.entries = {}
+        hotkey_labels = {
+            "capture": "Capture selected text", "manual": "Open blank editor",
+            "toggle": "Toggle No-GUI Mode", "edit": "Edit last snippet"
+        }
+        for key, label in hotkey_labels.items():
+            ctk.CTkLabel(tab, text=label, anchor="w").grid(row=row, column=0, padx=10, pady=5, sticky="w")
+            e = ctk.CTkEntry(tab)
+            e.grid(row=row, column=1, padx=6, sticky="ew")
+            e.insert(0, HOTKEYS.get(key, DEFAULT_HOTKEYS[key]))
+            self.entries[key] = e
+            btn = ctk.CTkButton(tab, text="Default", width=80, command=lambda k=key, entry=e: (entry.delete(0, "end"), entry.insert(0, DEFAULT_HOTKEYS[k])))
+            btn.grid(row=row, column=2, padx=(0, 10))
+            row += 1
+
+    def populate_ai_tab(self, tab):
+        tab.grid_columnconfigure(0, weight=1)
+        tab.grid_rowconfigure(1, weight=1) # Makes the textbox expand
+        tab.grid_rowconfigure(3, weight=1) # Makes the textbox expand
+
+        # --- Model Name ---
+        model_frame = ctk.CTkFrame(tab, fg_color="transparent")
+        model_frame.grid(row=0, column=0, padx=10, pady=(15,10), sticky="ew")
+        model_frame.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(model_frame, text="AI Model Name:", anchor="w").grid(row=0, column=0, padx=(0,10))
+        self.ai_model_entry = ctk.CTkEntry(model_frame)
+        self.ai_model_entry.grid(row=0, column=1, sticky="ew")
+        self.ai_model_entry.insert(0, AI_CONFIG.get("model_name", ""))
+
+        # --- Atomic Prompt ---
+        atomic_frame = ctk.CTkFrame(tab, fg_color="transparent")
+        atomic_frame.grid(row=1, column=0, padx=10, pady=5, sticky="nsew")
+        atomic_frame.grid_columnconfigure(0, weight=1)
+        atomic_frame.grid_rowconfigure(1, weight=1)
+        
+        atomic_top_bar = ctk.CTkFrame(atomic_frame, fg_color="transparent")
+        atomic_top_bar.grid(row=0, column=0, sticky="ew", pady=(0,5))
+        ctk.CTkLabel(atomic_top_bar, text="Atomic Deconstruction Prompt:", anchor="w").pack(side="left")
+        ctk.CTkButton(atomic_top_bar, text="Reset", width=60, command=self.reset_atomic_prompt).pack(side="right")
+        
+        self.atomic_prompt_text = ctk.CTkTextbox(atomic_frame, wrap="word", height=120)
+        self.atomic_prompt_text.grid(row=1, column=0, sticky="nsew")
+        self.atomic_prompt_text.insert("1.0", AI_CONFIG.get("atomic_prompt", ""))
+
+        # --- Synthesis Prompt ---
+        synthesis_frame = ctk.CTkFrame(tab, fg_color="transparent")
+        synthesis_frame.grid(row=2, column=0, padx=10, pady=(10,5), sticky="nsew")
+        synthesis_frame.grid_columnconfigure(0, weight=1)
+        synthesis_frame.grid_rowconfigure(1, weight=1)
+
+        synthesis_top_bar = ctk.CTkFrame(synthesis_frame, fg_color="transparent")
+        synthesis_top_bar.grid(row=0, column=0, sticky="ew", pady=(0,5))
+        ctk.CTkLabel(synthesis_top_bar, text="Synthesis Prompt:", anchor="w").pack(side="left")
+        ctk.CTkButton(synthesis_top_bar, text="Reset", width=60, command=self.reset_synthesis_prompt).pack(side="right")
+        
+        self.synthesis_prompt_text = ctk.CTkTextbox(synthesis_frame, wrap="word", height=120)
+        self.synthesis_prompt_text.grid(row=1, column=0, sticky="nsew")
+        self.synthesis_prompt_text.insert("1.0", AI_CONFIG.get("synthesis_prompt", ""))
+
+    def reset_atomic_prompt(self):
+        self.atomic_prompt_text.delete("1.0", "end")
+        self.atomic_prompt_text.insert("1.0", DEFAULT_AI_CONFIG["atomic_prompt"])
+
+    def reset_synthesis_prompt(self):
+        self.synthesis_prompt_text.delete("1.0", "end")
+        self.synthesis_prompt_text.insert("1.0", DEFAULT_AI_CONFIG["synthesis_prompt"])
+        
     def close(self):
         global settings_window
         settings_window = None
         self.win.destroy()
 
     def apply(self):
+        # --- MODIFIED: Refactored logic for clarity and correctness ---
+        settings_were_changed = False
+        hotkeys_were_changed = False
+
+        # 1. Check for theme change
         if self.theme_var.get() != SETTINGS["ui_theme"]:
             SETTINGS["ui_theme"] = self.theme_var.get()
-            apply_ui_theme()
-        SETTINGS["no_gui_in_learned_mode"] = self.no_gui_var.get()
-        save_settings()
+            apply_ui_theme()  # This applies the change visually
+            settings_were_changed = True
 
+        # 2. Check for other settings changes
+        if self.no_gui_var.get() != SETTINGS["no_gui_in_learned_mode"]:
+            SETTINGS["no_gui_in_learned_mode"] = self.no_gui_var.get()
+            settings_were_changed = True
+
+        # 3. Save general settings if they were modified
+        if settings_were_changed:
+            save_settings()
+
+        # 4. Handle hotkey changes
         new_hotkeys = {k: e.get().strip().lower() for k, e in self.entries.items()}
         if any(not v for v in new_hotkeys.values()):
             messagebox.showerror("Invalid hotkey", "Hotkeys cannot be empty.", parent=self.win)
             return
-
+        
         if any(new_hotkeys[k] != HOTKEYS.get(k) for k in new_hotkeys):
             HOTKEYS.update(new_hotkeys)
             save_hotkeys()
             hidden_root.after(0, register_hotkeys)
-            messagebox.showinfo("Saved", "Settings and Hotkeys updated.", parent=self.win)
-        else:
-            messagebox.showinfo("Saved", "Settings saved.", parent=self.win)
+            hotkeys_were_changed = True
 
+        # 5. Show a final, accurate message to the user
+        if settings_were_changed and hotkeys_were_changed:
+            messagebox.showinfo("Success", "Settings and Hotkeys have been updated.", parent=self.win)
+        elif settings_were_changed:
+            messagebox.showinfo("Success", "Settings have been updated.", parent=self.win)
+        elif hotkeys_were_changed:
+            messagebox.showinfo("Success", "Hotkeys have been updated.", parent=self.win)
+        else:
+            # Optionally, inform the user that no changes were detected.
+            # You can also comment this out if you prefer no message in this case.
+            messagebox.showinfo("No Changes", "No changes were detected.", parent=self.win)
+        
+        # --- Save AI Settings ---
+        AI_CONFIG["model_name"] = self.ai_model_entry.get().strip()
+        AI_CONFIG["atomic_prompt"] = self.atomic_prompt_text.get("1.0", "end").strip()
+        AI_CONFIG["synthesis_prompt"] = self.synthesis_prompt_text.get("1.0", "end").strip()
+        save_ai_config()
+
+        # Let's adjust the final message
+        messagebox.showinfo("Saved", "Settings saved successfully.", parent=self.win)
+            
     def reset_defaults(self):
+        # General
         self.theme_var.set("dark")
+        # Capturer
         self.no_gui_var.set(True)
         for k, entry in self.entries.items():
             entry.delete(0, "end")
             entry.insert(0, DEFAULT_HOTKEYS[k])
-
+    
+        # --- Reset AI tab to defaults ---
+        self.ai_model_entry.delete(0, "end")
+        self.ai_model_entry.insert(0, DEFAULT_AI_CONFIG["model_name"])
+        self.reset_atomic_prompt()
+        self.reset_synthesis_prompt()
+            
 def open_settings_window():
     global settings_window
     if not (settings_window and settings_window.win.winfo_exists()):
@@ -688,21 +883,51 @@ def open_settings_window():
 # -------------------------
 # Tray functionality
 # -------------------------
+# This class is better for dynamic menus, so let's use it again.
 class TrayIconWrapper:
     def __init__(self, icon_obj): self.icon = icon_obj
     def update_menu(self):
-        no_gui_text = "Disable No-GUI Mode" if SETTINGS["no_gui_in_learned_mode"] else "Enable No-GUI Mode"
+        no_gui_text = "Disable No-GUI for Snippets" if SETTINGS["no_gui_in_learned_mode"] else "Enable No-GUI for Snippets"
         theme_text = "Switch to Light Theme" if SETTINGS.get("ui_theme", "dark") == "dark" else "Switch to Dark Theme"
         self.icon.menu = pystray.Menu(
+            pystray.MenuItem("Dashboard", lambda: hidden_root.after(0, open_dashboard), default=True),
             pystray.MenuItem("Show Editor", lambda: hidden_root.after(0, trigger_capture, True)),
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem(theme_text, lambda: hidden_root.after(0, toggle_theme_setting)),
             pystray.MenuItem(no_gui_text, lambda: hidden_root.after(0, toggle_no_gui_setting)),
             pystray.MenuItem("Settings...", lambda: hidden_root.after(0, open_settings_window)),
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem("Exit", self.stop)
         )
     def stop(self):
         self.icon.stop()
         hidden_root.quit()
+
+def toggle_theme_setting():
+    SETTINGS["ui_theme"] = "light" if SETTINGS.get("ui_theme", "dark") == "dark" else "dark"
+    save_settings()
+    apply_ui_theme() # This now updates all windows
+    if tray_icon: tray_icon.update_menu()
+
+def create_tray_icon():
+    global tray_icon
+    if pystray is None or Image is None: return
+    try:
+        img = Image.open(ICON_PATH)
+    except Exception:
+        img = Image.new('RGB', (64, 64), color='black')
+        d = ImageDraw.Draw(img)
+        d.text((10, 10), "CF", fill='white')
+
+    icon = pystray.Icon("cognitive_forge", img, "Cognitive Forge")
+    tray_icon = TrayIconWrapper(icon)
+    tray_icon.update_menu()
+    
+    # Double-click should still open the dashboard
+    icon.run_detached(setup=lambda icon: setattr(icon, 'activate', lambda: hidden_root.after(0, open_dashboard)))
+
+# We need to modify the main execution block slightly for this detached run
+# Find `threading.Thread(target=icon.run, daemon=True).start()` and replace it later.
 
 def toggle_theme_setting():
     SETTINGS["ui_theme"] = "light" if SETTINGS.get("ui_theme", "dark") == "dark" else "dark"
@@ -771,11 +996,19 @@ if __name__ == "__main__":
 
     load_settings()
     load_hotkeys()
+    load_ai_config()
+    # ...
     register_hotkeys()
+
+    # create_tray_icon() will now run the icon in a detached thread
     create_tray_icon()
 
-    print("Hotkeys ACTIVE. Use tray icon or close this terminal to stop.")
+    print("Cognitive Forge is running. Use tray icon or hotkeys.")
+
+    # mainloop() is now the primary blocker. The tray icon runs alongside it.
     hidden_root.mainloop()
 
     # Cleanup
+    if tray_icon:
+        tray_icon.stop()
     keyboard.unhook_all()
