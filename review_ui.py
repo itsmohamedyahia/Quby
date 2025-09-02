@@ -1,7 +1,8 @@
+# In review_ui.py
+
 import customtkinter as ctk
 import database
-import ai_processor # Changed from database to ai_processor for the update
-import textwrap
+import ai_processor # For updating SRS items
 
 class ReviewWindow:
     def __init__(self, master):
@@ -21,21 +22,28 @@ class ReviewWindow:
         self.main_frame = ctk.CTkFrame(self.win)
         self.main_frame.pack(padx=20, pady=20, fill="both", expand=True)
         self.main_frame.grid_columnconfigure(0, weight=1)
-        self.main_frame.grid_rowconfigure(0, weight=1)
+        self.main_frame.grid_rowconfigure(1, weight=1) # Question Row is the main expanding element
 
-        # Question Display
+        # --- NEW: Header with Back Button ---
+        header_frame = ctk.CTkFrame(self.main_frame, fg_color="transparent")
+        header_frame.grid(row=0, column=0, padx=10, pady=(0, 10), sticky="ew")
+        
+        back_button = ctk.CTkButton(header_frame, text="< Back to Dashboard", width=120, command=self.close)
+        back_button.pack(side="left")
+
+        # --- Question Display ---
         self.question_label = ctk.CTkLabel(self.main_frame, text="Loading...", font=ctk.CTkFont(size=20), wraplength=600)
-        self.question_label.grid(row=0, column=0, padx=20, pady=20, sticky="nsew")
+        self.question_label.grid(row=1, column=0, padx=20, pady=20, sticky="nsew")
 
-        # Answer Display (initially hidden)
+        # --- Answer Display (initially hidden) ---
         self.answer_label = ctk.CTkLabel(self.main_frame, text="", font=ctk.CTkFont(size=16), wraplength=600, fg_color=("gray85", "gray17"))
         
-        # Separator
+        # --- Separator ---
         self.separator = ctk.CTkFrame(self.main_frame, height=2, fg_color="gray")
 
-        # Control Frame (for buttons)
+        # --- Control Frame (for buttons) ---
         self.controls_frame = ctk.CTkFrame(self.main_frame, fg_color="transparent")
-        self.controls_frame.grid(row=2, column=0, padx=20, pady=20, sticky="ew")
+        self.controls_frame.grid(row=3, column=0, padx=20, pady=20, sticky="ew")
 
         # --- State 1: Show Answer Button ---
         self.show_answer_button = ctk.CTkButton(self.controls_frame, text="Show Answer", command=self.show_answer)
@@ -85,8 +93,8 @@ class ReviewWindow:
         """Reveal the answer and the feedback buttons."""
         self.answer_label.configure(text=self.current_card['answer'])
         
-        self.answer_label.grid(row=1, column=0, padx=20, pady=10, sticky="ew")
-        self.separator.grid(row=1, column=0, padx=20, pady=(0, 10), sticky="sew")
+        self.answer_label.grid(row=2, column=0, padx=20, pady=10, sticky="ew")
+        self.separator.grid(row=2, column=0, padx=20, pady=(0, 10), sticky="sew")
 
         self.show_answer_button.grid_forget()
         self.feedback_frame.grid(row=0, column=0, sticky="ew")
@@ -94,7 +102,6 @@ class ReviewWindow:
     def process_feedback(self, rating):
         """Update the card's SRS data and move to the next card."""
         if self.current_card:
-            # CORRECTED: Call the ai_processor function to handle the full SRS workflow
             ai_processor.update_learning_item_srs(self.current_card['id'], rating)
         
         self.next_card()
@@ -105,9 +112,11 @@ class ReviewWindow:
         self.answer_label.grid_forget()
         self.separator.grid_forget()
         self.controls_frame.grid_forget()
-        # Add a close button
-        close_btn = ctk.CTkButton(self.main_frame, text="Close", command=self.close)
-        close_btn.grid(row=2, column=0, pady=20)
+        # The "Back to Dashboard" button is still visible, serving as the primary way out.
+        # We can add an additional, centered "Finish" button for clarity.
+        close_btn = ctk.CTkButton(self.main_frame, text="Finish Session", command=self.close)
+        close_btn.grid(row=3, column=0, pady=20)
 
     def close(self):
+        """Closes the review window, allowing the dashboard to reappear."""
         self.win.destroy()

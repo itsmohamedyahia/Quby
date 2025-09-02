@@ -16,7 +16,9 @@ import database
 import ai_processor
 import dashboard_ui
 import browser_ui
+import review_ui
 import paths
+import datetime
 from tkinter import ttk
 
 CAPTURE_FAILED_TEXT = "**Either you haven't captured any text or capturing has failed. Press the 'escape' key to close the window and try again.**"
@@ -112,75 +114,62 @@ AI_CONFIG = DEFAULT_AI_CONFIG.copy()
 # Settings load/save (Now with Self-Healing)
 # -------------------------
 def load_settings():
-    # CHANGE: The file path is now from the paths module
-    if not os.path.exists(SETTINGS_FILE):
-        print(f"Settings file not found. Creating default at {SETTINGS_FILE}")
-        save_settings() # Create file with default values
-
+    if not os.path.exists(paths.SETTINGS_FILE):
+        print(f"Settings file not found. Creating default at {paths.SETTINGS_FILE}")
+        save_settings()
     try:
-        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+        with open(paths.SETTINGS_FILE, "r", encoding="utf-8") as f:
             for line in f:
                 if "=" not in line: continue
                 k, v = line.strip().split("=", 1)
                 if k in SETTINGS:
-                    if isinstance(SETTINGS[k], bool):
-                        SETTINGS[k] = (v.lower() == "true")
-                    else:
-                        SETTINGS[k] = v
-    except Exception as e:
-        print(f"Error loading settings: {e}")
+                    if isinstance(SETTINGS[k], bool): SETTINGS[k] = (v.lower() == "true")
+                    else: SETTINGS[k] = v
+    except Exception as e: print(f"Error loading settings: {e}")
     apply_ui_theme()
 
 def save_settings():
     try:
-        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-            for k, v in SETTINGS.items():
-                f.write(f"{k}={v}\n")
-    except Exception as e:
-        print(f"Error saving settings: {e}")
+        with open(paths.SETTINGS_FILE, "w", encoding="utf-8") as f:
+            for k, v in SETTINGS.items(): f.write(f"{k}={v}\n")
+    except Exception as e: print(f"Error saving settings: {e}")
 
 def load_hotkeys():
     global HOTKEYS
-    if not os.path.exists(HOTKEYS_FILE):
-        print(f"Hotkeys file not found. Creating default at {HOTKEYS_FILE}")
-        save_hotkeys() # Create file with default values
-
+    if not os.path.exists(paths.HOTKEYS_FILE):
+        print(f"Hotkeys file not found. Creating default at {paths.HOTKEYS_FILE}")
+        save_hotkeys()
     try:
-        with open(HOTKEYS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            if isinstance(data, dict):
-                HOTKEYS.update(data)
-    except Exception as e:
-        print(f"Error loading hotkeys: {e}")
+        with open(paths.HOTKEYS_FILE, "r", encoding="utf-8") as f: HOTKEYS.update(json.load(f))
+    except Exception as e: print(f"Error loading hotkeys: {e}")
 
 def save_hotkeys():
     try:
-        with open(HOTKEYS_FILE, "w", encoding="utf-8") as f:
-            json.dump(HOTKEYS, f, indent=2)
-    except Exception as e:
-        print(f"Error saving hotkeys: {e}")
+        with open(paths.HOTKEYS_FILE, "w", encoding="utf-8") as f: json.dump(HOTKEYS, f, indent=2)
+    except Exception as e: print(f"Error saving hotkeys: {e}")
 
 def load_ai_config():
     global AI_CONFIG
-    if not os.path.exists(AI_CONFIG_FILE):
-        print(f"AI config file not found. Creating default at {AI_CONFIG_FILE}")
-        save_ai_config() # Create file with default values
-
+    if not os.path.exists(paths.AI_CONFIG_FILE):
+        print(f"AI config file not found. Creating default at {paths.AI_CONFIG_FILE}")
+        save_ai_config()
     try:
-        with open(AI_CONFIG_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            if isinstance(data, dict):
-                AI_CONFIG.update(data) # Update instead of overwrite
-    except Exception as e:
-        print(f"Error loading AI config: {e}")
+        with open(paths.AI_CONFIG_FILE, "r", encoding="utf-8") as f: data = json.load(f)
+        # Deep merge to preserve new default keys if config is old
+        for main_key, main_value in DEFAULT_AI_CONFIG.items():
+            if isinstance(main_value, dict):
+                if main_key not in data: data[main_key] = {}
+                for sub_key, sub_value in main_value.items():
+                    if sub_key not in data[main_key]: data[main_key][sub_key] = sub_value
+            else:
+                if main_key not in data: data[main_key] = main_value
+        AI_CONFIG = data
+    except Exception as e: print(f"Error loading AI config: {e}")
 
 def save_ai_config():
     try:
-        with open(AI_CONFIG_FILE, "w", encoding="utf-8") as f:
-            # Save the current state of AI_CONFIG, which might have user changes
-            json.dump(AI_CONFIG, f, indent=4)
-    except Exception as e:
-        print(f"Error saving AI config: {e}")
+        with open(paths.AI_CONFIG_FILE, "w", encoding="utf-8") as f: json.dump(AI_CONFIG, f, indent=4)
+    except Exception as e: print(f"Error saving AI config: {e}")
 
 def apply_ui_theme():
     theme = SETTINGS.get("ui_theme", "dark").lower()
@@ -813,6 +802,7 @@ class SettingsWindow:
     def populate_general_tab(self, tab):
         tab.grid_columnconfigure(1, weight=1)
         
+        # --- UI Theme ---
         ctk.CTkLabel(tab, text="UI Theme:", anchor="w").grid(row=0, column=0, padx=10, pady=10, sticky="w")
         self.theme_var = ctk.StringVar(value=SETTINGS.get("ui_theme", "dark"))
         theme_frame = ctk.CTkFrame(tab, fg_color="transparent")
@@ -820,27 +810,36 @@ class SettingsWindow:
         ctk.CTkRadioButton(theme_frame, text="Dark", variable=self.theme_var, value="dark").pack(side="left", padx=5)
         ctk.CTkRadioButton(theme_frame, text="Light", variable=self.theme_var, value="light").pack(side="left", padx=5)
 
+        # --- No-GUI Mode ---
         self.no_gui_var = ctk.BooleanVar(value=SETTINGS["no_gui_in_learned_mode"])
         ctk.CTkCheckBox(tab, text="Enable No-GUI mode for captures", variable=self.no_gui_var).grid(row=1, column=0, columnspan=2, padx=10, pady=10, sticky="w")
-
+        
+        # --- AI Model ---
         ctk.CTkLabel(tab, text="AI Model Name:", anchor="w").grid(row=2, column=0, padx=10, pady=10, sticky="w")
         self.ai_model_entry = ctk.CTkEntry(tab)
         self.ai_model_entry.grid(row=2, column=1, padx=6, sticky="ew")
         self.ai_model_entry.insert(0, AI_CONFIG.get("model_name", ""))
-
+        
+        # --- Stale Tags Check Section (CORRECTED LAYOUT) ---
         stale_frame = ctk.CTkFrame(tab)
         stale_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=(20, 5), sticky="ew")
         stale_frame.grid_columnconfigure(1, weight=1)
 
         self.stale_check_var = ctk.BooleanVar(value=SETTINGS["enable_stale_tags_check"])
-        ctk.CTkCheckBox(stale_frame, text="Prompt to confirm tags in headless mode after a period of inactivity", 
-                        variable=self.stale_check_var, wraplength=400, justify="left").grid(row=0, column=0, columnspan=2, padx=5, pady=5, sticky="w")
+        # Create the checkbox with no text
+        stale_checkbox = ctk.CTkCheckBox(stale_frame, text="", variable=self.stale_check_var)
+        stale_checkbox.grid(row=0, column=0, padx=5, pady=10, sticky="n")
+        
+        # Create a separate label that supports wraplength
+        stale_label = ctk.CTkLabel(stale_frame, text="Prompt to confirm tags in headless mode after a period of inactivity", 
+                                   wraplength=400, justify="left")
+        stale_label.grid(row=0, column=1, padx=(0, 5), pady=10, sticky="w")
 
-        ctk.CTkLabel(stale_frame, text="Inactivity Period (hours):").grid(row=1, column=0, padx=5, pady=5, sticky="w")
+        ctk.CTkLabel(stale_frame, text="Inactivity Period (hours):").grid(row=1, column=0, columnspan=1, padx=5, pady=5, sticky="w")
         self.stale_hours_entry = ctk.CTkEntry(stale_frame)
         self.stale_hours_entry.insert(0, SETTINGS["stale_tags_hours"])
         self.stale_hours_entry.grid(row=1, column=1, padx=5, pady=5, sticky="ew")
-
+        
         # --- Hotkeys Section (row numbers updated) ---
         ctk.CTkLabel(tab, text="Hotkeys:", font=ctk.CTkFont(weight="bold")).grid(row=4, column=0, columnspan=2, padx=10, pady=(20, 5), sticky="w")
         self.hotkey_entries = {}
