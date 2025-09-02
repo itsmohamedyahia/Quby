@@ -5,11 +5,12 @@ import threading
 import json
 import re
 import datetime
-import random # Needed for run_synthesis_on_tag
-
+import random
 import database
 import gemini_client
-import main_app # Used for config and status bar callback
+import config_manager # Use config_manager for access to AI_CONFIG
+
+status_callback = print
 
 _is_online = False
 _job_processor_thread = None
@@ -62,7 +63,7 @@ def main_process_capture(mode, context, terms, tags):
 def process_capture(mode, context, terms, tags):
     """The actual AI processing logic for a capture (the 'worker' function)."""
     print(f"🧠 Processing new capture: mode='{mode}', tags='{tags}'")
-    config = main_app.AI_CONFIG
+    config = config_manager.AI_CONFIG # Use config_manager
     prompt_key = "learned_atomic" if mode == "learned" else f"{mode}_{'with' if terms else 'no'}_terms"
     prompt_template = config.get("deconstruction_prompts", {}).get(prompt_key)
     if not prompt_template:
@@ -112,7 +113,7 @@ def update_learning_item_srs(item_id, rating):
 
 def handle_maturation(item_id):
     """The advanced autonomic synthesis trigger."""
-    config = main_app.AI_CONFIG
+    config = config_manager.AI_CONFIG # Use config_manager
     print(f"🎓 Handling maturation for item ID: {item_id}...")
     
     conn = database.get_db_connection()
@@ -184,14 +185,14 @@ def handle_maturation(item_id):
 def _run_queue_processor():
     """The actual worker function that processes jobs."""
     global _job_processor_thread
-    main_app.update_status_bar("🚀 Starting offline job queue processor...")
+    status_callback("🚀 Starting offline job queue processor...") # Use the callback
     conn = database.get_db_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM job_queue WHERE status = 'pending' ORDER BY id ASC")
     jobs = cursor.fetchall()
     
     if not jobs:
-        main_app.update_status_bar("Job queue is empty. Ready.")
+        status_callback("Job queue is empty. Ready.") # Use the callback
         conn.close(); _job_processor_thread = None; return
 
     print(f"  -> Found {len(jobs)} pending job(s).")
@@ -217,7 +218,7 @@ def _run_queue_processor():
             conn.commit()
 
     conn.close()
-    main_app.update_status_bar(f"✅ Job queue finished. {len(jobs)} job(s) processed.")
+    status_callback(f"✅ Job queue finished. {len(jobs)} job(s) processed.") # Use the callback
     _job_processor_thread = None
 
 def process_job_queue():
@@ -234,7 +235,7 @@ def run_synthesis_on_tag(tag):
     (Manual Trigger) Finds mature items for a tag, generates a synthesis question,
     and saves it as a new learning item.
     """
-    config = main_app.AI_CONFIG
+    config = config_manager.AI_CONFIG # Use config_manager
     print(f"🧬 Manually running synthesis for tag: '{tag}'...")
     
     # This requires a database function `get_mature_items_by_tag`
