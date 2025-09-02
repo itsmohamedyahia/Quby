@@ -1,5 +1,6 @@
 import customtkinter as ctk
 import database
+import ai_processor # Changed from database to ai_processor for the update
 import textwrap
 
 class ReviewWindow:
@@ -93,7 +94,8 @@ class ReviewWindow:
     def process_feedback(self, rating):
         """Update the card's SRS data and move to the next card."""
         if self.current_card:
-            database.update_learning_item_srs(self.current_card['id'], rating)
+            # CORRECTED: Call the ai_processor function to handle the full SRS workflow
+            ai_processor.update_learning_item_srs(self.current_card['id'], rating)
         
         self.next_card()
 
