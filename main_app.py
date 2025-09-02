@@ -58,13 +58,16 @@ ICON_PATH = paths.ICON_PATH
 BASE_NOTES_PATH = paths.BASE_NOTES_PATH
 # --- END CHANGE ---
 
-# --- Settings ---
-SETTINGS = { "allow_multiple_instances": False, "no_gui_in_learned_mode": True, "ui_theme": "dark" }
-# CHANGE: Use path from the paths module
-SETTINGS_FILE = paths.SETTINGS_FILE
-LAST_MODE_FILE = paths.LAST_MODE_FILE
-LAST_TAGS_FILE = paths.LAST_TAGS_FILE
-# END CHANGE
+SETTINGS = {
+    "allow_multiple_instances": False,
+    "no_gui_in_learned_mode": True,
+    "ui_theme": "dark",
+    # --- NEW: Stale Tags Feature Settings ---
+    "enable_stale_tags_check": True,
+    "stale_tags_hours": "2.0"
+}
+# --- File path for the new timestamp tracker ---
+LAST_CAPTURE_TIME_FILE = os.path.join(paths.USER_DATA_DIR, "last_capture_time.txt")
 
 # --- Hotkeys ---
 # CHANGE: Use path from the paths module
@@ -620,7 +623,30 @@ def on_app_closed():
 def trigger_capture(is_manual_open=False):
     global app_instance
     print(f"--- trigger_capture called (is_manual_open={is_manual_open}) ---") # <-- ADD THIS
+    
+    if not is_manual_open and SETTINGS["no_gui_in_learned_mode"]:
+        # Check for stale tags before proceeding with headless capture
+        try:
+            if SETTINGS["enable_stale_tags_check"]:
+                with open(LAST_CAPTURE_TIME_FILE, "r") as f:
+                    last_time = datetime.datetime.fromisoformat(f.read())
+                
+                hours_limit = float(SETTINGS["stale_tags_hours"])
+                if datetime.datetime.now() - last_time > datetime.timedelta(hours=hours_limit):
+                    with open(paths.LAST_TAGS_FILE, "r") as f:
+                        stale_tags = f.read().strip()
+                    
+                    if not headless_confirm_stale_tags(stale_tags):
+                        # User wants to edit, so we open the GUI instead
+                        is_manual_open = True # Force GUI open
+                        print("User chose to edit stale tags. Opening GUI editor.")
+        except (FileNotFoundError, ValueError):
+            # If files don't exist or are invalid, proceed normally
+            pass
 
+    with open(LAST_CAPTURE_TIME_FILE, "w") as f:
+        f.write(datetime.datetime.now().isoformat())
+            
     if not is_manual_open and SETTINGS["no_gui_in_learned_mode"]:
         last_mode = ""
         try:
@@ -638,7 +664,14 @@ def trigger_capture(is_manual_open=False):
             else:
                 print("Capture for headless append failed (no text).")
             return # IMPORTANT: Exit the function after headless processing
-
+    else: # Show the GUI
+        selected_text = "" if is_manual_open else capture_selected_text()
+        if app_instance and app_instance.root.winfo_exists():
+            app_instance.update_content(selected_text)
+        else:
+            app_instance = TextProcessorApp(hidden_root, on_app_closed)
+            app_instance.set_captured_text(selected_text)
+            
     # If not in headless mode, or if it was a manual open, show the GUI
     if app_instance and app_instance.root.winfo_exists():
         selected_text = "" if is_manual_open else capture_selected_text()
@@ -647,6 +680,39 @@ def trigger_capture(is_manual_open=False):
         selected_text = "" if is_manual_open else capture_selected_text()
         app_instance = TextProcessorApp(hidden_root, on_app_closed)
         app_instance.set_captured_text(selected_text)
+
+def headless_confirm_stale_tags(tags):
+    root = tk.Tk()
+    root.withdraw()
+    root.geometry(f"1x1+{root.winfo_screenwidth()//2}+{root.winfo_screenheight()//2}")
+    
+    msg = (f"It's been a while! Your last used tags were:\n\n'{tags}'\n\n"
+           "Do you want to continue with these tags?")
+    
+    # tk.messagebox with custom buttons is complex. Using customtkinter's dialog is cleaner.
+    dialog = ctk.CTkInputDialog(text=msg, title="Confirm Stale Tags")
+    # This is a workaround as CTkInputDialog doesn't directly support custom buttons.
+    # A custom Toplevel would be better, but this is a simpler implementation.
+    # For now, we will use a standard messagebox.
+    
+    confirmed = messagebox.askyesnocancel(
+        "Confirm Stale Tags",
+        msg,
+        icon='question',
+        parent=root,
+        # In a real app, you might create a custom dialog for "Yes", "No, Edit" buttons.
+        # For now, Yes/No maps to Continue/Open Editor. Cancel stops the action.
+    )
+    root.destroy()
+    
+    if confirmed is None: # User pressed Cancel
+        return False # This will effectively stop the capture
+        
+    if not confirmed: # User pressed No
+        is_manual_open = True # This is the flag that will be checked
+        return False
+
+    return True # User pressed Yes
 
 def trigger_edit():
     global app_instance, last_pending_snippet
@@ -675,18 +741,13 @@ def trigger_edit():
 # In main_app.py
 
 # -------------------------
-# Settings window (FINAL, WITH INITIALIZATION FIX)
-# -------------------------
-# In main_app.py
-
-# -------------------------
-# Settings window (FINAL, PROFESSIONAL UI VERSION)
+# Settings window (FINAL, DEFINITIVE, AND CORRECTED VERSION)
 # -------------------------
 class SettingsWindow:
     def __init__(self, master):
         self.win = ctk.CTkToplevel(master)
         self.win.title("Settings")
-        self.win.geometry("800x650")
+        self.win.geometry("850x650")
         if os.path.exists(paths.ICON_PATH):
             try: self.win.iconbitmap(paths.ICON_PATH)
             except Exception: pass
@@ -694,8 +755,15 @@ class SettingsWindow:
         self.win.transient(master)
         self.win.grab_set()
 
-        self.edit_widget = None # For in-place table editing
-
+        # --- Initialize all instance variables at the top ---
+        self.edit_widget = None
+        self.selected_decon_button = None # Fixes AttributeError
+        self.selected_synth_button = None # Fixes AttributeError
+        self.decon_prompts_data = {}
+        self.synth_prompts_data = {}
+        self.delays_data = {}
+        
+        # --- Main layout ---
         self.win.grid_columnconfigure(0, weight=1)
         self.win.grid_rowconfigure(0, weight=1)
 
@@ -715,8 +783,36 @@ class SettingsWindow:
         ctk.CTkButton(btn_frame, text="Reset All Defaults", command=self.reset_defaults).pack(side="left", padx=5)
         ctk.CTkButton(btn_frame, text="Cancel", command=self.close, fg_color="#5A5A5A").pack(side="left", padx=5)
         
+        self.update_theme_dependent_styles() # Set initial colors
+
+    def update_theme_dependent_styles(self):
+        """Updates colors for non-CTk widgets to match the current theme."""
+        is_light_mode = ctk.get_appearance_mode() == "Light"
+        
+        # --- FIX: CTkThemeManager returns a tuple (dark_color, light_color) ---
+        # We must select the correct one based on the current mode.
+        listbox_bg_color = ctk.ThemeManager.theme["CTkFrame"]["fg_color"][1 if is_light_mode else 0]
+        listbox_fg_color = ctk.ThemeManager.theme["CTkLabel"]["text_color"][1 if is_light_mode else 0]
+        listbox_select_bg_color = ctk.ThemeManager.theme["CTkButton"]["fg_color"][0] # This one is often a single color
+
+        # Configure the listboxes in the Prompts tab
+        if hasattr(self, 'decon_listbox'):
+            self.decon_listbox.configure(
+                bg=listbox_bg_color, fg=listbox_fg_color,
+                selectbackground=listbox_select_bg_color, selectforeground=listbox_fg_color,
+                borderwidth=0, highlightthickness=0
+            )
+        
+        if hasattr(self, 'synth_listbox'):
+            self.synth_listbox.configure(
+                bg=listbox_bg_color, fg=listbox_fg_color,
+                selectbackground=listbox_select_bg_color, selectforeground=listbox_fg_color,
+                borderwidth=0, highlightthickness=0
+            )
+
     def populate_general_tab(self, tab):
         tab.grid_columnconfigure(1, weight=1)
+        
         ctk.CTkLabel(tab, text="UI Theme:", anchor="w").grid(row=0, column=0, padx=10, pady=10, sticky="w")
         self.theme_var = ctk.StringVar(value=SETTINGS.get("ui_theme", "dark"))
         theme_frame = ctk.CTkFrame(tab, fg_color="transparent")
@@ -732,79 +828,89 @@ class SettingsWindow:
         self.ai_model_entry.grid(row=2, column=1, padx=6, sticky="ew")
         self.ai_model_entry.insert(0, AI_CONFIG.get("model_name", ""))
 
-        ctk.CTkLabel(tab, text="Hotkeys:", font=ctk.CTkFont(weight="bold")).grid(row=3, column=0, columnspan=2, padx=10, pady=(20, 5), sticky="w")
+        stale_frame = ctk.CTkFrame(tab)
+        stale_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=(20, 5), sticky="ew")
+        stale_frame.grid_columnconfigure(1, weight=1)
+
+        self.stale_check_var = ctk.BooleanVar(value=SETTINGS["enable_stale_tags_check"])
+        ctk.CTkCheckBox(stale_frame, text="Prompt to confirm tags in headless mode after a period of inactivity", 
+                        variable=self.stale_check_var, wraplength=400, justify="left").grid(row=0, column=0, columnspan=2, padx=5, pady=5, sticky="w")
+
+        ctk.CTkLabel(stale_frame, text="Inactivity Period (hours):").grid(row=1, column=0, padx=5, pady=5, sticky="w")
+        self.stale_hours_entry = ctk.CTkEntry(stale_frame)
+        self.stale_hours_entry.insert(0, SETTINGS["stale_tags_hours"])
+        self.stale_hours_entry.grid(row=1, column=1, padx=5, pady=5, sticky="ew")
+
+        # --- Hotkeys Section (row numbers updated) ---
+        ctk.CTkLabel(tab, text="Hotkeys:", font=ctk.CTkFont(weight="bold")).grid(row=4, column=0, columnspan=2, padx=10, pady=(20, 5), sticky="w")
         self.hotkey_entries = {}
         hotkey_labels = {"capture": "Capture text", "manual": "Open blank editor", "toggle": "Toggle No-GUI Mode", "edit": "Edit last snippet"}
         for i, (key, label) in enumerate(hotkey_labels.items()):
-            ctk.CTkLabel(tab, text=label).grid(row=4 + i, column=0, padx=10, pady=5, sticky="w")
+            ctk.CTkLabel(tab, text=label).grid(row=5 + i, column=0, padx=10, pady=5, sticky="w")
             entry = ctk.CTkEntry(tab)
             entry.insert(0, HOTKEYS.get(key, ""))
-            entry.grid(row=4 + i, column=1, padx=6, sticky="ew")
+            entry.grid(row=5 + i, column=1, padx=6, sticky="ew")
             self.hotkey_entries[key] = entry
+            
 
-    ### --- NEW, PROFESSIONAL PROMPTS TAB --- ###
     def populate_prompts_tab(self, tab):
         tab.grid_columnconfigure(0, weight=1)
         tab.grid_rowconfigure(0, weight=1)
 
-        # Create sub-tabs for better organization
         prompts_notebook = ctk.CTkTabview(tab)
         prompts_notebook.pack(fill="both", expand=True, padx=5, pady=5)
         decon_tab = prompts_notebook.add("Deconstruction Prompts")
         synth_tab = prompts_notebook.add("Synthesis Prompts")
 
         # --- Deconstruction Tab ---
-        decon_tab.grid_columnconfigure(1, weight=1) # Editor column expands
-        decon_tab.grid_rowconfigure(1, weight=1)   # Editor row expands
-        
+        decon_tab.grid_columnconfigure(1, weight=3); decon_tab.grid_rowconfigure(1, weight=1)
         self.decon_prompts_data = AI_CONFIG.get("deconstruction_prompts", {}).copy()
-        
-        ctk.CTkLabel(decon_tab, text="Prompts for initial text capture:", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=2, padx=10, pady=10)
-        
-        # Master listbox
-        self.decon_listbox = tk.Listbox(decon_tab, width=30)
+        ctk.CTkLabel(decon_tab, text="Prompts for initial text capture:", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=2, padx=10, pady=10, sticky="w")
+        self.decon_listbox = tk.Listbox(decon_tab, width=30, exportselection=False)
         for key in self.decon_prompts_data.keys(): self.decon_listbox.insert("end", key)
-        self.decon_listbox.grid(row=1, column=0, padx=10, pady=5, sticky="ns")
+        self.decon_listbox.grid(row=1, column=0, padx=(10,5), pady=5, sticky="ns")
         self.decon_listbox.bind("<<ListboxSelect>>", self.on_decon_prompt_select)
-        
-        # Detail editor
         self.decon_prompt_editor = ctk.CTkTextbox(decon_tab, wrap="word")
-        self.decon_prompt_editor.grid(row=1, column=1, padx=10, pady=5, sticky="nsew")
+        self.decon_prompt_editor.grid(row=1, column=1, padx=(5,10), pady=5, sticky="nsew")
         self.decon_prompt_editor.bind("<KeyRelease>", self.on_decon_prompt_edit)
         
         # --- Synthesis Tab ---
-        synth_tab.grid_columnconfigure(1, weight=1) # Editor column expands
-        synth_tab.grid_rowconfigure(1, weight=1)   # Editor row expands
-
+        synth_tab.grid_columnconfigure(1, weight=3); synth_tab.grid_rowconfigure(1, weight=1)
         self.synth_prompts_data = AI_CONFIG.get("synthesis_prompts", {}).copy()
-        
-        ctk.CTkLabel(synth_tab, text="Prompts for merging mature cards:", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=2, padx=10, pady=10)
-
-        # Master listbox with Add/Remove buttons
+        ctk.CTkLabel(synth_tab, text="Prompts for merging mature cards:", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=2, padx=10, pady=10, sticky="w")
         synth_list_frame = ctk.CTkFrame(synth_tab, fg_color="transparent")
-        synth_list_frame.grid(row=1, column=0, padx=10, pady=5, sticky="ns")
+        synth_list_frame.grid(row=1, column=0, padx=(10,5), pady=5, sticky="ns")
         synth_list_frame.grid_rowconfigure(0, weight=1)
-        
-        self.synth_listbox = tk.Listbox(synth_list_frame, width=30)
+        self.synth_listbox = tk.Listbox(synth_list_frame, width=30, exportselection=False)
         for key in self.synth_prompts_data.keys(): self.synth_listbox.insert("end", key)
         self.synth_listbox.grid(row=0, column=0, columnspan=2, sticky="ns")
         self.synth_listbox.bind("<<ListboxSelect>>", self.on_synth_prompt_select)
-        
-        ctk.CTkButton(synth_list_frame, text="Add", command=self.add_synth_rule).grid(row=1, column=0, pady=5, sticky="ew")
-        ctk.CTkButton(synth_list_frame, text="Remove", command=self.remove_synth_rule).grid(row=1, column=1, pady=5, sticky="ew")
-
-        # Detail editor
+        btn_bar = ctk.CTkFrame(synth_list_frame, fg_color="transparent")
+        btn_bar.grid(row=1, column=0, columnspan=2, pady=(5,0))
+        ctk.CTkButton(btn_bar, text="+ Add", width=80, command=self.add_synth_rule).pack(side="left", padx=2)
+        ctk.CTkButton(btn_bar, text="- Remove", width=80, command=self.remove_synth_rule).pack(side="left", padx=2)
         self.synth_prompt_editor = ctk.CTkTextbox(synth_tab, wrap="word")
-        self.synth_prompt_editor.grid(row=1, column=1, padx=10, pady=5, sticky="nsew")
+        self.synth_prompt_editor.grid(row=1, column=1, padx=(5,10), pady=5, sticky="nsew")
         self.synth_prompt_editor.bind("<KeyRelease>", self.on_synth_prompt_edit)
         
-        # Select the first item by default to populate the editors
-        if self.decon_listbox.size() > 0:
-            self.decon_listbox.selection_set(0)
-            self.decon_listbox.event_generate("<<ListboxSelect>>")
-        if self.synth_listbox.size() > 0:
-            self.synth_listbox.selection_set(0)
-            self.synth_listbox.event_generate("<<ListboxSelect>>")
+        # Select first item by default
+        if self.decon_listbox.size() > 0: self.decon_listbox.selection_set(0); self.decon_listbox.event_generate("<<ListboxSelect>>")
+        else: self.decon_prompt_editor.configure(state="disabled")
+        if self.synth_listbox.size() > 0: self.synth_listbox.selection_set(0); self.synth_listbox.event_generate("<<ListboxSelect>>")
+        else: self.synth_prompt_editor.configure(state="disabled")
+
+        def select_initial_items():
+            if self.decon_listbox.size() > 0:
+                self.decon_listbox.selection_set(0)
+                self.decon_listbox.event_generate("<<ListboxSelect>>")
+            else: self.decon_prompt_editor.configure(state="disabled")
+            
+            if self.synth_listbox.size() > 0:
+                self.synth_listbox.selection_set(0)
+                self.synth_listbox.event_generate("<<ListboxSelect>>")
+        
+        # Schedule the selection to run after the main UI loop is idle
+        self.win.after(100, select_initial_items)
 
     def on_decon_prompt_select(self, event):
         selection = self.decon_listbox.curselection()
@@ -812,6 +918,7 @@ class SettingsWindow:
         key = self.decon_listbox.get(selection[0])
         self.decon_prompt_editor.delete("1.0", "end")
         self.decon_prompt_editor.insert("1.0", self.decon_prompts_data.get(key, ""))
+        self.decon_prompt_editor.configure(state="normal")
 
     def on_decon_prompt_edit(self, event):
         selection = self.decon_listbox.curselection()
@@ -825,6 +932,7 @@ class SettingsWindow:
         key = self.synth_listbox.get(selection[0])
         self.synth_prompt_editor.delete("1.0", "end")
         self.synth_prompt_editor.insert("1.0", self.synth_prompts_data.get(key, ""))
+        self.synth_prompt_editor.configure(state="normal")
     
     def on_synth_prompt_edit(self, event):
         selection = self.synth_listbox.curselection()
@@ -836,90 +944,67 @@ class SettingsWindow:
         dialog = ctk.CTkInputDialog(text="Enter new rule key (e.g., words_level_3):", title="Add Synthesis Rule")
         new_key = dialog.get_input()
         if new_key:
-            if new_key in self.synth_prompts_data:
-                messagebox.showwarning("Duplicate", f"The key '{new_key}' already exists.", parent=self.win)
-                return
+            if new_key in self.synth_prompts_data: messagebox.showwarning("Duplicate", f"The key '{new_key}' already exists.", parent=self.win); return
             self.synth_prompts_data[new_key] = "Your new prompt here."
             self.synth_listbox.insert("end", new_key)
-            self.synth_listbox.selection_clear(0, "end")
-            self.synth_listbox.selection_set("end")
+            self.synth_listbox.selection_clear(0, "end"); self.synth_listbox.selection_set("end")
             self.synth_listbox.event_generate("<<ListboxSelect>>")
 
     def remove_synth_rule(self):
         selection = self.synth_listbox.curselection()
         if not selection: return
         key_to_remove = self.synth_listbox.get(selection[0])
-        if key_to_remove == "default":
-            messagebox.showerror("Error", "Cannot remove the 'default' prompt.", parent=self.win)
-            return
+        if key_to_remove == "default": messagebox.showerror("Error", "Cannot remove the 'default' prompt.", parent=self.win); return
         if key_to_remove in self.synth_prompts_data:
             del self.synth_prompts_data[key_to_remove]
             self.synth_listbox.delete(selection[0])
             self.synth_prompt_editor.delete("1.0", "end")
-            if self.synth_listbox.size() > 0:
-                self.synth_listbox.selection_set(0)
-                self.synth_listbox.event_generate("<<ListboxSelect>>")
+            if self.synth_listbox.size() > 0: self.synth_listbox.selection_set(0); self.synth_listbox.event_generate("<<ListboxSelect>>")
+            else: self.synth_prompt_editor.configure(state="disabled")
 
     def populate_review_tab(self, tab):
-        tab.grid_columnconfigure(0, weight=1)
-        tab.grid_rowconfigure(1, weight=1)
-        
+        tab.grid_columnconfigure(0, weight=1); tab.grid_rowconfigure(1, weight=1)
         explanation = ("Set the initial 'cooldown' period for newly synthesized cards. When a new card is created by merging two mature cards, "
                        "it will wait this many days before appearing in your review queue for the first time.")
         ctk.CTkLabel(tab, text=explanation, justify="left", wraplength=700).grid(row=0, column=0, padx=10, pady=10, sticky="ew")
-        
         table_frame = ctk.CTkFrame(tab)
         table_frame.grid(row=1, column=0, padx=10, pady=5, sticky="nsew")
-        table_frame.grid_columnconfigure(0, weight=1)
-        table_frame.grid_rowconfigure(0, weight=1)
-
+        table_frame.grid_columnconfigure(0, weight=1); table_frame.grid_rowconfigure(0, weight=1)
         self.delays_data = AI_CONFIG.get("synthesis_review_delay_days", {}).copy()
-        
         self.delay_tree = ttk.Treeview(table_frame, columns=("Level", "Delay"), show="headings", selectmode="browse")
-        self.delay_tree.heading("Level", text="New Card Level")
-        self.delay_tree.heading("Delay", text="Initial Delay (Days)")
-        self.delay_tree.column("Level", width=150, stretch=False, anchor="center")
-        self.delay_tree.column("Delay", anchor="center")
+        self.delay_tree.heading("Level", text="New Card Level"); self.delay_tree.heading("Delay", text="Initial Delay (Days)")
+        self.delay_tree.column("Level", width=150, stretch=False, anchor="center"); self.delay_tree.column("Delay", anchor="center")
         self.delay_tree.grid(row=0, column=0, sticky="nsew")
-
         self.rebuild_delay_tree()
-
         self.delay_tree.bind("<Double-1>", self.on_delay_tree_double_click)
-
         btn_bar = ctk.CTkFrame(tab)
         btn_bar.grid(row=2, column=0, padx=10, pady=10, sticky="e")
         ctk.CTkButton(btn_bar, text="Add New Rule", command=self.add_delay_rule).pack(side="left", padx=5)
         ctk.CTkButton(btn_bar, text="Remove Selected", command=self.remove_delay_rule).pack(side="left", padx=5)
 
     def rebuild_delay_tree(self):
-        if self.edit_widget: self.edit_widget.destroy()
+        if self.edit_widget: self.edit_widget.destroy(); self.edit_widget = None
         for item in self.delay_tree.get_children(): self.delay_tree.delete(item)
         sorted_keys = sorted(self.delays_data.keys(), key=lambda x: (x != 'default', int(x) if x.isdigit() else float('inf')))
         for key in sorted_keys: self.delay_tree.insert("", "end", iid=key, values=(key, self.delays_data[key]))
     
     def on_delay_tree_double_click(self, event):
-        if self.edit_widget: self.edit_widget.destroy()
-        
+        if self.edit_widget: self.edit_widget.destroy(); self.edit_widget = None
         region = self.delay_tree.identify_region(event.x, event.y)
         if region != "cell": return
-
         item_id = self.delay_tree.focus()
         column_id = self.delay_tree.identify_column(event.x)
-        
         x, y, width, height = self.delay_tree.bbox(item_id, column_id)
         value = self.delay_tree.item(item_id, "values")[int(column_id.replace('#', '')) - 1]
-
         self.edit_widget = ctk.CTkEntry(self.delay_tree, width=width, height=height)
         self.edit_widget.place(x=x, y=y)
-
         self.edit_widget.insert(0, value)
         self.edit_widget.select_range(0, 'end')
         self.edit_widget.focus_set()
-
         def save_edit(event=None):
+            if not self.edit_widget: return
             new_value = self.edit_widget.get().strip()
             key_to_update = item_id
-            
             if column_id == "#1":
                 if new_value and new_value != key_to_update:
                     if new_value in self.delays_data: messagebox.showwarning("Error", f"Level '{new_value}' already exists.", parent=self.win)
@@ -928,10 +1013,7 @@ class SettingsWindow:
                 if new_value.isdigit(): self.delays_data[key_to_update] = new_value
                 else: messagebox.showwarning("Error", "Delay must be a whole number.", parent=self.win)
             self.rebuild_delay_tree()
-
-        def on_escape(event=None):
-            self.rebuild_delay_tree()
-
+        def on_escape(event=None): self.rebuild_delay_tree()
         self.edit_widget.bind("<Return>", save_edit)
         self.edit_widget.bind("<FocusOut>", save_edit)
         self.edit_widget.bind("<Escape>", on_escape)
@@ -941,9 +1023,7 @@ class SettingsWindow:
         for key in self.delays_data.keys():
             if key.isdigit() and int(key) > max_level: max_level = int(key)
         new_level = str(max_level + 1)
-        if new_level in self.delays_data:
-             messagebox.showwarning("Info", f"Level {new_level} already exists.", parent=self.win)
-             return
+        if new_level in self.delays_data: messagebox.showwarning("Info", f"Level {new_level} already exists.", parent=self.win); return
         self.delays_data[new_level] = "0"
         self.rebuild_delay_tree()
 
@@ -959,20 +1039,25 @@ class SettingsWindow:
         # General Tab
         SETTINGS["ui_theme"] = self.theme_var.get()
         SETTINGS["no_gui_in_learned_mode"] = self.no_gui_var.get()
-        save_settings(); apply_ui_theme()
+        SETTINGS["enable_stale_tags_check"] = self.stale_check_var.get()
+        try:
+            # Validate that the input is a number
+            float(self.stale_hours_entry.get())
+            SETTINGS["stale_tags_hours"] = self.stale_hours_entry.get()
+        except ValueError:
+            messagebox.showwarning("Input Error", "Inactivity period must be a number (e.g., 2.5).", parent=self.win)
+            return
+            
+        save_settings()
+        apply_ui_theme()
 
         for key, entry in self.hotkey_entries.items(): HOTKEYS[key] = entry.get()
         save_hotkeys(); register_hotkeys()
 
         AI_CONFIG["model_name"] = self.ai_model_entry.get()
-        
-        # Prompts Tab
         AI_CONFIG["deconstruction_prompts"] = self.decon_prompts_data
         AI_CONFIG["synthesis_prompts"] = self.synth_prompts_data
-        
-        # Review Tab
         AI_CONFIG["synthesis_review_delay_days"] = self.delays_data
-            
         save_ai_config()
         print("All settings saved.")
         self.close()
