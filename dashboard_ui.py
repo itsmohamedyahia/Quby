@@ -47,8 +47,16 @@ class DashboardWindow:
         self.browse_button = ctk.CTkButton(review_frame, text="Browse Knowledge", height=40, font=ctk.CTkFont(size=14), command=self.open_browser_window)
         self.browse_button.grid(row=1, column=1, padx=10, pady=(5, 10), sticky="ew")
 
+        self.status_bar = ctk.CTkLabel(self.root, text="Ready.", anchor="w", font=ctk.CTkFont(size=12))
+        self.status_bar.grid(row=2, column=0, padx=20, pady=(5, 10), sticky="ew")
+        
         self.update_stats()
 
+    def update_status(self, message):
+        """Public method to update the status bar text."""
+        self.status_bar.configure(text=message)
+        self.root.update_idletasks() # Force UI to refresh immediately
+        
     def update_stats(self):
         try:
             self.due_card_count = database.get_due_card_count()

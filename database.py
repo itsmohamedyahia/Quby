@@ -28,6 +28,16 @@ def create_tables():
     """)
     print("Table 'snippets' is ready.")
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS snippets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        content TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        status TEXT DEFAULT 'pending' NOT NULL CHECK(status IN ('pending', 'processed', 'cancelled')),
+        source_mode TEXT DEFAULT 'unknown' NOT NULL
+    )
+    """)
+    print("Table 'snippets' is ready.")
     # Tags Tables
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS tags (
@@ -82,15 +92,64 @@ def create_tables():
     """)
     print("Table 'archived_items' is ready.")
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS job_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_type TEXT NOT NULL CHECK(job_type IN ('PROCESS_CAPTURE', 'HANDLE_MATURATION')),
+        payload TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'running', 'completed', 'failed')),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        error_message TEXT
+    )
+    """)
+    print("Table 'job_queue' is ready.")
+    
     conn.commit()
     conn.close()
 
-def add_snippet(content, tags=""):
+def add_job_to_queue(job_type, payload):
+    """Adds a new task to the offline job queue."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "INSERT INTO job_queue (job_type, payload) VALUES (?, ?)",
+            (job_type, json.dumps(payload)) # Ensure payload is a JSON string
+        )
+        conn.commit()
+        job_id = cursor.lastrowid
+        print(f"  -> Queued job #{job_id} ({job_type}) for later processing.")
+        return job_id
+    except Exception as e:
+        print(f"  -> FAILED to queue job: {e}")
+        return None
+    finally:
+        conn.close()
+
+def add_synthesized_learning_item(snippet_id, question, answer, level, due_date):
+    """Adds a newly synthesized learning item to the database with a specific level and due date."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            INSERT INTO learning_items (snippet_id, question, answer, item_type, learning_level, srs_due_date)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (snippet_id, question, answer, 'synthesis', level, due_date)
+        )
+        new_item_id = cursor.lastrowid
+        conn.commit()
+        return new_item_id
+    finally:
+        conn.close()
+               
+def add_snippet(content, tags="", source_mode="unknown"):
     """Adds a new raw snippet and its tags to the database using the normalized schema."""
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    cursor.execute("INSERT INTO snippets (content) VALUES (?)", (content,))
+    cursor.execute("INSERT INTO snippets (content, source_mode) VALUES (?, ?)", (content, source_mode))
     snippet_id = cursor.lastrowid
 
     if tags:
@@ -108,7 +167,7 @@ def add_snippet(content, tags=""):
 
     conn.commit()
     conn.close()
-    print(f"Successfully added snippet with ID: {snippet_id}")
+    print(f"Successfully added snippet with ID: {snippet_id} (Mode: {source_mode})")
     return snippet_id
 
 def get_due_learning_items(limit=20):
