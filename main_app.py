@@ -433,12 +433,15 @@ def initialize_app():
 def main():
     """Main execution block."""
     initialize_app()
-    print("Cognitive Forge is running. Use tray icon or hotkeys.")
+    # --- CHANGE: Use the constant for the startup message ---
+    print(f"{paths.APP_NAME} is running. Use tray icon or hotkeys.")
     app_state.hidden_root.mainloop()
+    # --- Cleanup ---
     if app_state.tray_icon:
         app_state.tray_icon.stop()
     keyboard.unhook_all()
-    print("Cognitive Forge has shut down.")
+    # --- CHANGE: Use the constant for the shutdown message ---
+    print(f"{paths.APP_NAME} has shut down.")
 
 if __name__ == "__main__":
     main()

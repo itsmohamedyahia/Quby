@@ -37,10 +37,28 @@ class TrayIconWrapper:
         # --- END BUG FIX ---
 
     def stop(self):
+        """Forcefully closes all open windows and quits the application."""
+        print("Shutdown initiated from tray icon.")
         self.icon.stop()
+        
+        # --- CHANGE: Force-close all known windows ---
+        # Schedule the destruction on the main thread
         if app_state.hidden_root:
-            # Schedule the quit call on the main thread
-            app_state.hidden_root.after(0, app_state.hidden_root.quit)
+            app_state.hidden_root.after(0, self.destroy_all_windows)
+
+    def destroy_all_windows(self):
+        """Helper to destroy all windows before quitting."""
+        for window_instance in [app_state.dashboard_instance, app_state.settings_window, app_state.browser_instance, app_state.app_instance]:
+            if window_instance:
+                # Find the actual tk/ctk window widget
+                window_widget = getattr(window_instance, 'root', getattr(window_instance, 'win', None))
+                if window_widget and window_widget.winfo_exists():
+                    try:
+                        window_widget.destroy()
+                    except:
+                        pass
+        # After destroying windows, quit the main loop
+        app_state.hidden_root.quit()
 
 def toggle_theme_setting():
     SETTINGS["ui_theme"] = "light" if SETTINGS.get("ui_theme", "dark") == "dark" else "dark"
@@ -66,7 +84,7 @@ def create_tray_icon():
         d = ImageDraw.Draw(img)
         d.text((10, 10), "CF", fill='white')
 
-    icon = pystray.Icon("cognitive_forge", img, "Cognitive Forge")
+    icon = pystray.Icon(paths.APP_NAME.lower(), img, paths.APP_NAME)
     app_state.tray_icon = TrayIconWrapper(icon)
     app_state.tray_icon.update_menu()
 

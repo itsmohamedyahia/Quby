@@ -15,7 +15,7 @@ CAPTURE_FAILED_TEXT = "**Either you haven't captured any text or capturing has f
 class TextProcessorApp:
     def __init__(self, master, on_close_callback):
         self.root = ctk.CTkToplevel(master)
-        self.root.title("Text Processor")
+        self.root.title(f"{paths.APP_NAME} - Capture Editor")
         if os.path.exists(ICON_PATH):
             try: self.root.iconbitmap(ICON_PATH)
             except Exception: pass

@@ -3,7 +3,6 @@ from tkinter import ttk, messagebox
 import tkinter as tk # <-- FIX: Import tkinter
 import json
 import os
-
 import app_state
 import paths
 from config_manager import SETTINGS, HOTKEYS, AI_CONFIG, DEFAULT_AI_CONFIG, DEFAULT_HOTKEYS, save_settings, save_hotkeys, save_ai_config, apply_ui_theme
@@ -12,7 +11,7 @@ import app_logic
 class SettingsWindow:
     def __init__(self, master):
         self.win = ctk.CTkToplevel(master)
-        self.win.title("Settings")
+        self.win.title(f"{paths.APP_NAME} - Settings")
         self.win.geometry("850x650")
         if os.path.exists(paths.ICON_PATH):
             try: self.win.iconbitmap(paths.ICON_PATH)
@@ -45,9 +44,9 @@ class SettingsWindow:
         
         btn_frame = ctk.CTkFrame(self.win, fg_color="transparent")
         btn_frame.grid(row=1, column=0, pady=(5, 10), padx=10, sticky="e")
-        ctk.CTkButton(btn_frame, text="Save & Close", command=self.save_and_close).pack(side="left", padx=5)
+        ctk.CTkButton(btn_frame, text="Save", command=self.save).pack(side="left", padx=5)
         ctk.CTkButton(btn_frame, text="Reset All Defaults", command=self.reset_defaults).pack(side="left", padx=5)
-        ctk.CTkButton(btn_frame, text="Cancel", command=self.close, fg_color="#5A5A5A").pack(side="left", padx=5)
+        ctk.CTkButton(btn_frame, text="Close", command=self.close, fg_color="#5A5A5A").pack(side="left", padx=5)
         
         self.update_theme_dependent_styles() # Set initial colors
 
@@ -330,32 +329,32 @@ class SettingsWindow:
             del self.delays_data[selected_item_id]
             self.rebuild_delay_tree()
 
-    def save_and_close(self):
+    def save(self):
         # General Tab
         SETTINGS["ui_theme"] = self.theme_var.get()
         SETTINGS["no_gui_in_learned_mode"] = self.no_gui_var.get()
         SETTINGS["enable_stale_tags_check"] = self.stale_check_var.get()
         try:
-            # Validate that the input is a number
             float(self.stale_hours_entry.get())
             SETTINGS["stale_tags_hours"] = self.stale_hours_entry.get()
         except ValueError:
             messagebox.showwarning("Input Error", "Inactivity period must be a number (e.g., 2.5).", parent=self.win)
             return
-            
         save_settings()
         apply_ui_theme()
 
         for key, entry in self.hotkey_entries.items(): HOTKEYS[key] = entry.get()
-        save_hotkeys(); app_logic.register_hotkeys()
+        save_hotkeys()
+        app_logic.register_hotkeys()
 
         AI_CONFIG["model_name"] = self.ai_model_entry.get()
         AI_CONFIG["deconstruction_prompts"] = self.decon_prompts_data
         AI_CONFIG["synthesis_prompts"] = self.synth_prompts_data
         AI_CONFIG["synthesis_review_delay_days"] = self.delays_data
         save_ai_config()
-        print("All settings saved.")
-        self.close()
+        
+        # --- CHANGE: Show a confirmation message instead of closing ---
+        messagebox.showinfo("Success", "All settings have been saved.", parent=self.win)
 
     def reset_defaults(self):
         confirmed = messagebox.askyesno("Confirm Reset", 
@@ -375,8 +374,7 @@ class SettingsWindow:
 
     def close(self):
         if self.edit_widget: self.edit_widget.destroy()
-        global settings_window
-        settings_window = None
+        app_state.settings_window = None
         self.win.destroy()
 
 def open_settings_window(master):

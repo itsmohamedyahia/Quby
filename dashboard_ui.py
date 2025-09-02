@@ -4,6 +4,7 @@ import review_ui
 import os
 import app_state
 import browser_ui
+import paths
 # --- FIX: Import functions from their new, correct locations ---
 from app_logic import trigger_capture
 
@@ -12,7 +13,7 @@ ICON_PATH = ""
 class DashboardWindow:
     def __init__(self, master, settings_callback): # <-- FIX: Accept the callback
         self.root = ctk.CTkToplevel(master)
-        self.root.title("Cognitive Forge - Dashboard")
+        self.root.title(f"{paths.APP_NAME} - Dashboard")
         if ICON_PATH and os.path.exists(ICON_PATH):
             try: self.root.iconbitmap(ICON_PATH)
             except Exception: pass
@@ -26,7 +27,7 @@ class DashboardWindow:
         header_frame = ctk.CTkFrame(self.root, fg_color="transparent")
         header_frame.grid(row=0, column=0, padx=20, pady=(20, 10), sticky="ew")
         
-        header_label = ctk.CTkLabel(header_frame, text="Cognitive Forge", font=ctk.CTkFont(size=24, weight="bold"))
+        header_label = ctk.CTkLabel(header_frame, text=paths.APP_NAME, font=ctk.CTkFont(size=24, weight="bold"))
         header_label.pack(side="left", expand=True)
 
         # --- FIX: Use the provided callback for the command ---

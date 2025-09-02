@@ -5,12 +5,13 @@ from tkinter import ttk
 import database
 import datetime
 from tkinter import messagebox
-import card_viewer_ui # Import the new viewer
+import card_viewer_ui
+import paths
 
 class Browser_UI:
     def __init__(self, master):
         self.win = ctk.CTkToplevel(master)
-        self.win.title("Cognitive Forge - Knowledge Browser")
+        self.win.title(f"{paths.APP_NAME} - Knowledge Browser")
         self.win.geometry("1000x600")
         self.win.grab_set()
 
