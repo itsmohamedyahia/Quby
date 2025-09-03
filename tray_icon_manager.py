@@ -16,25 +16,25 @@ class TrayIconWrapper:
         self.icon = icon_obj
 
     def update_menu(self):
-        no_gui_text = "Disable No-GUI for Captures" if SETTINGS["no_gui_in_learned_mode"] else "Enable No-GUI for Captures"
+        is_headless_checked = lambda item: SETTINGS["no_gui_in_learned_mode"]
+
         theme_text = "Switch to Light Theme" if SETTINGS.get("ui_theme", "dark") == "dark" else "Switch to Dark Theme"
         
-        # --- BUG FIX: Set default=True on the Dashboard MenuItem ---
         self.icon.menu = pystray.Menu(
-            pystray.MenuItem(
-                "Dashboard", 
-                lambda: app_state.hidden_root.after(0, open_dashboard), 
-                default=True  # This makes it the action for left-click/double-click
-            ),
+            pystray.MenuItem("Dashboard", lambda: app_state.hidden_root.after(0, open_dashboard), default=True),
             pystray.MenuItem("Capture Editor", lambda: app_state.hidden_root.after(0, trigger_capture, True)),
             pystray.Menu.SEPARATOR,
+            pystray.MenuItem(
+                "Headless Mode", 
+                lambda: app_state.hidden_root.after(0, toggle_no_gui_setting), 
+                checked=is_headless_checked, # This makes it a checkbox item
+                radio=True # Use radio style checkmark (often looks better)
+            ),
             pystray.MenuItem(theme_text, lambda: app_state.hidden_root.after(0, toggle_theme_setting)),
-            pystray.MenuItem(no_gui_text, lambda: app_state.hidden_root.after(0, toggle_no_gui_setting)),
             pystray.MenuItem("Settings...", lambda: app_state.hidden_root.after(0, open_settings_window)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Exit", self.stop)
         )
-        # --- END BUG FIX ---
 
     def stop(self):
         """Forcefully closes all open windows and quits the application."""

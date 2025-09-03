@@ -128,19 +128,53 @@ def add_snippet(content, tags="", source_mode="unknown"):
     finally:
         conn.close()
 
-def get_due_learning_items(limit=20):
-    """Fetches learning items that are due for review."""
+def get_due_learning_items(limit=20, sort_by="Due First"):
+    """
+    Fetches learning items that are due for review, with customizable sorting.
+    sort_by options: 'Due First', 'Due Last', 'Group by Tags'
+    """
     conn = get_db_connection()
     cursor = conn.cursor()
     now = datetime.datetime.now()
-    cursor.execute("SELECT * FROM learning_items WHERE srs_due_date <= ? AND status != 'archived' ORDER BY srs_due_date ASC LIMIT ?", (now, limit))
-    items = cursor.fetchall()
+
+    # --- CHANGE: Dynamic ORDER BY clause ---
+    order_clause = "ORDER BY li.srs_due_date ASC" # Default: Oldest due first
+    if sort_by == "Due Last":
+        order_clause = "ORDER BY li.srs_due_date DESC"
+    elif sort_by == "Group by Tags":
+        # Order by the first tag alphabetically, then by due date.
+        # This keeps cards with the same topic together.
+        order_clause = "ORDER BY tags, li.srs_due_date ASC"
+
+    # The main query needs to join with tags to be able to sort by them
+    query = f"""
+        SELECT
+            li.*,
+            s.tags
+        FROM learning_items li
+        LEFT JOIN (
+            SELECT s_base.id, GROUP_CONCAT(t.name, ', ') as tags
+            FROM snippets s_base
+            JOIN snippet_tags st ON s_base.id = st.snippet_id
+            JOIN tags t ON st.tag_id = t.id
+            GROUP BY s_base.id
+        ) s ON li.snippet_id = s.id
+        WHERE li.srs_due_date <= ?
+        {order_clause}
+        LIMIT ?
+    """
+    
+    cursor.execute(query, (now, limit))
+    # --- END CHANGE ---
+    
+    items = [dict(row) for row in cursor.fetchall()]
     conn.close()
-    if items:
-        # Convert to list of dicts for easier use, as Row objects can be tricky
-        items = [dict(row) for row in items]
+    
+    # Randomization is only useful if not grouping by tags
+    if items and sort_by != "Group by Tags":
         random.shuffle(items)
-    print(f"Fetched {len(items)} due learning items.")
+        
+    print(f"Fetched {len(items)} due learning items, sorted by '{sort_by}'.")
     return items
 
 def get_due_card_count():

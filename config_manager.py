@@ -6,10 +6,17 @@ import customtkinter as ctk
 import paths
 
 # --- Settings ---
-SETTINGS = {
-    "allow_multiple_instances": False, "no_gui_in_learned_mode": True,
-    "ui_theme": "dark", "enable_stale_tags_check": True, "stale_tags_hours": "2.0"
+DEFAULT_SETTINGS = {
+    "allow_multiple_instances": False,
+    "no_gui_in_learned_mode": False,
+    "ui_theme": "dark",
+    "enable_stale_tags_check": True,
+    "stale_tags_hours": "2.0",
+    "review_sort_order": "Due First"
 }
+
+# The main SETTINGS dictionary starts as a copy of the defaults.
+SETTINGS = DEFAULT_SETTINGS.copy()
 
 # --- Hotkeys ---
 DEFAULT_HOTKEYS = { "capture": "ctrl+alt+s", "manual":  "ctrl+alt+q", "toggle":  "ctrl+alt+g", "edit":    "ctrl+alt+e" }

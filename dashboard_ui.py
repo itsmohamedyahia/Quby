@@ -5,13 +5,16 @@ import os
 import app_state
 import browser_ui
 import paths
+import tkinter as tk
 # --- FIX: Import functions from their new, correct locations ---
 from app_logic import trigger_capture
 
 ICON_PATH = "" 
 
+# In dashboard_ui.py
+
 class DashboardWindow:
-    def __init__(self, master, settings_callback): # <-- FIX: Accept the callback
+    def __init__(self, master, settings_callback):
         self.root = ctk.CTkToplevel(master)
         self.root.title(f"{paths.APP_NAME} - Dashboard")
         if ICON_PATH and os.path.exists(ICON_PATH):
@@ -30,7 +33,6 @@ class DashboardWindow:
         header_label = ctk.CTkLabel(header_frame, text=paths.APP_NAME, font=ctk.CTkFont(size=24, weight="bold"))
         header_label.pack(side="left", expand=True)
 
-        # --- FIX: Use the provided callback for the command ---
         self.settings_button = ctk.CTkButton(header_frame, text="Settings", width=100, command=settings_callback)
         self.settings_button.pack(side="right")
 
@@ -57,24 +59,40 @@ class DashboardWindow:
         self.update_stats()
 
     def update_stats(self):
+        """Fetches the latest stats from the database and updates the UI."""
+        # --- BUG FIX: Add a safety check to ensure the window still exists ---
         try:
-            self.due_card_count = database.get_due_card_count()
-            self.review_label.configure(text=f"You have {self.due_card_count} cards due for review.")
-            self.review_button.configure(state="normal" if self.due_card_count > 0 else "disabled")
+            # winfo_exists() is the canonical way to check if a widget is alive.
+            if not self.root.winfo_exists():
+                return # Stop the function if the window has been destroyed.
+        except tk.TclError:
+            return # The widget is already gone
+        # --- END BUG FIX ---
+            
+        try:
+            due_card_count = database.get_due_card_count()
+            self.review_label.configure(text=f"You have {due_card_count} cards due for review.")
+            self.review_button.configure(state="normal" if due_card_count > 0 else "disabled")
         except Exception as e:
-            print(f"Error updating stats: {e}")
-            self.review_label.configure(text="Could not load review stats.")
+            # Also check here in case the error happens during the database call
+            if self.root.winfo_exists():
+                print(f"Error updating stats: {e}")
+                self.review_label.configure(text="Could not load review stats.")
 
     def update_status(self, message):
-        self.status_bar.configure(text=message)
-        self.root.update_idletasks()
+        try:
+            if self.root.winfo_exists():
+                self.status_bar.configure(text=message)
+                self.root.update_idletasks()
+        except tk.TclError:
+            pass # Ignore if window is destroyed
 
     def open_browser_window(self):
-        # --- FIX: Use the app_state module for globals ---
         if not (app_state.browser_instance and app_state.browser_instance.win.winfo_exists()):
              app_state.browser_instance = browser_ui.Browser_UI(self.root)
              self.root.wait_window(app_state.browser_instance.win)
              app_state.browser_instance = None
+             # The update_stats call is now safe because of the check inside it.
              self.update_stats()
 
     def open_review_window(self):

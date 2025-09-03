@@ -43,7 +43,7 @@ def toggle_no_gui_setting():
     SETTINGS["no_gui_in_learned_mode"] = not SETTINGS["no_gui_in_learned_mode"]
     save_settings()
     status = "ENABLED" if SETTINGS["no_gui_in_learned_mode"] else "DISABLED"
-    print(f"No GUI in Learned Mode is now: {status}")
+    print(f"Headless mode is now: {status}")
     if app_state.tray_icon:
         app_state.tray_icon.update_menu()
 

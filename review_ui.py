@@ -3,6 +3,8 @@
 import customtkinter as ctk
 import database
 import ai_processor
+from config_manager import SETTINGS # Import SETTINGS
+
 
 class ReviewWindow:
     def __init__(self, master, on_back_callback=None):
@@ -67,7 +69,10 @@ class ReviewWindow:
         self.next_card()
 
     def load_due_cards(self):
-        self.due_cards = database.get_due_learning_items(limit=20)
+        """Fetch due cards from the database using the chosen sort order."""
+        # --- CHANGE: Pass the sort order from settings to the DB function ---
+        sort_order = SETTINGS.get("review_sort_order", "Due First")
+        self.due_cards = database.get_due_learning_items(limit=20, sort_by=sort_order)
         self.current_card_index = -1
 
     def next_card(self):
