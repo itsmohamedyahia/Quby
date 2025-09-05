@@ -12,7 +12,6 @@ class CardViewerWindow:
         self.win.minsize(500, 400)
         
         self.win.transient(master)
-        # We keep grab_set() removed so this window is non-modal.
 
         self.all_cards = all_cards
         self.current_index = start_index
@@ -44,10 +43,9 @@ class CardViewerWindow:
         self.answer_text = ctk.CTkTextbox(a_frame, wrap="word", activate_scrollbars=True, font=ctk.CTkFont(size=14))
         self.answer_text.grid(row=1, column=0, padx=10, pady=(0,10), sticky="nsew")
 
-        # --- FIX: Make textboxes read-only by intercepting key presses ---
-        self.question_text.bind("<Key>", lambda e: "break")
-        self.answer_text.bind("<Key>", lambda e: "break")
-        # --- END FIX ---
+        # --- FIX: Use the proven read-only keypress handler from your test ---
+        self.question_text.bind("<KeyPress>", self._handle_readonly_keypress)
+        self.answer_text.bind("<KeyPress>", self._handle_readonly_keypress)
         
         nav_frame = ctk.CTkFrame(self.win, fg_color="transparent")
         nav_frame.grid(row=3, column=0, padx=15, pady=(0, 10), sticky="ew")
@@ -68,6 +66,26 @@ class CardViewerWindow:
 
         self.display_card()
 
+    def _handle_readonly_keypress(self, event):
+        """
+        Allows copy and navigation keys, but blocks any keys that would modify the text.
+        This logic is based on your successful test script.
+        """
+        # Allow Ctrl+C, Ctrl+A, Ctrl+X (standard copy/select operations)
+        if event.state & 0x4 and event.keysym.lower() in ('c', 'a', 'x'):
+            return
+
+        # Allow all navigation and modifier keys to function normally
+        nav_keys = (
+            'Left', 'Right', 'Up', 'Down', 'Home', 'End', 'Prior', 'Next', 
+            'Control_L', 'Control_R', 'Shift_L', 'Shift_R', 'Alt_L', 'Alt_R'
+        )
+        if event.keysym in nav_keys:
+            return
+        
+        # If the key is not a recognized navigation or copy command, block it.
+        return "break"
+
     def display_card(self):
         if not self.all_cards or not (0 <= self.current_index < len(self.all_cards)):
             return
@@ -75,13 +93,10 @@ class CardViewerWindow:
         card_data = self.all_cards[self.current_index]
         card_id, question, answer = card_data[0], card_data[1], card_data[2]
 
-        # --- FIX: Keep the textboxes in the "normal" state ---
+        # Keep textboxes in "normal" state so they can receive keypress events
         for textbox, content in [(self.question_text, question), (self.answer_text, answer)]:
-            textbox.configure(state="normal")
             textbox.delete("1.0", "end")
             textbox.insert("1.0", content)
-            # We NO LONGER disable the widget. The <Key> binding handles read-only.
-        # --- END FIX ---
         
         self.win.title(f"{paths.APP_NAME} - Card Viewer - ID: {card_id}")
         self.position_label.configure(text=f"{self.current_index + 1} / {len(self.all_cards)}")
