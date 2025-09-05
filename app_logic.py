@@ -22,6 +22,29 @@ import ai_processor
 from capture_ui import TextProcessorApp
 import database
 
+
+import ctypes
+from ctypes import wintypes
+
+# constants
+SMTO_ABORTIFHUNG = 0x0002
+SEND_TIMEOUT_MS = 500
+WM_COPY = win32con.WM_COPY
+
+# ctypes prototypes
+user32 = ctypes.windll.user32
+SendMessageTimeoutW = user32.SendMessageTimeoutW
+AttachThreadInput = user32.AttachThreadInput
+GetWindowThreadProcessId = win32process.GetWindowThreadProcessId
+GetForegroundWindow = win32gui.GetForegroundWindow
+GetFocus = win32gui.GetFocus
+SetForegroundWindow = win32gui.SetForegroundWindow
+EnumChildWindows = win32gui.EnumChildWindows
+GetClassName = win32gui.GetClassName
+
+
+
+
 hotkey_handles = []
 
 def unregister_hotkeys():
@@ -67,65 +90,147 @@ def get_clipboard_text():
             except Exception: pass
     return ""
 
-# --- NEW, DEFINITIVE, HYBRID CAPTURE LOGIC ---
+def _send_wm_copy_timeout(hwnd, timeout_ms=SEND_TIMEOUT_MS):
+    """Send WM_COPY using SendMessageTimeout. Returns True if succeeded."""
+    try:
+        result = wintypes.DWORD()
+        # SMTO_ABORTIFHUNG ensures we don't hang forever
+        res = SendMessageTimeoutW(wintypes.HWND(hwnd),
+                                  wintypes.UINT(WM_COPY),
+                                  wintypes.WPARAM(0),
+                                  wintypes.LPARAM(0),
+                                  wintypes.UINT(SMTO_ABORTIFHUNG),
+                                  wintypes.UINT(timeout_ms),
+                                  ctypes.byref(result))
+        return bool(res)
+    except Exception as e:
+        print(f"_send_wm_copy_timeout failed: {e}")
+        return False
+
+def _find_edit_child(hwnd):
+    """
+    Try to find a child Edit/RichEdit control. Returns hwnd of child or None.
+    """
+    found = {"hwnd": None}
+    def _cb(child_hwnd, lparam):
+        try:
+            cls = GetClassName(child_hwnd).lower()
+            # common class names for editable text controls
+            if any(k in cls for k in ("edit", "richedit", "rich_edit", "richedit20", "richtextbox")):
+                found["hwnd"] = child_hwnd
+                return False  # stop enumeration
+        except Exception:
+            pass
+        return True  # continue
+    try:
+        EnumChildWindows(hwnd, _cb, None)
+    except Exception:
+        pass
+    return found["hwnd"]
+
 def capture_selected_text():
     """
-    Captures selected text using the best method based on whether the
-    focused window belongs to this application or an external one.
+    Robust capture: own-widget -> WM_COPY to focused child via SendMessageTimeout ->
+    fallback to simulating Ctrl+C after attaching threads and bringing window to foreground.
     """
     original_clipboard = get_clipboard_text()
-    pyperclip.copy("") # Clear clipboard temporarily
+    pyperclip.copy("")  # clear clipboard so we can detect capture
     time.sleep(0.05)
-    
+
     selected_text = ""
 
     try:
-        hwnd = win32gui.GetForegroundWindow()
-        if not hwnd: return ""
+        hwnd = GetForegroundWindow()
+        if not hwnd:
+            return ""
 
-        _, remote_pid = win32process.GetWindowThreadProcessId(hwnd)
+        _, remote_pid = GetWindowThreadProcessId(hwnd)
         current_pid = os.getpid()
 
         if remote_pid == current_pid:
-            # The focused window is one of our own. Get text directly from the widget.
+            # own window -> use widget selection
             print("Capturing from own app window. Using direct widget text extraction.")
             focused_widget = app_state.hidden_root.focus_get()
             if focused_widget:
                 try:
-                    # This is the most reliable way to get the selected text
                     selected_text = focused_widget.get("sel.first", "sel.last")
                 except tk.TclError:
-                    # This error occurs if no text is selected, which is fine.
-                    print("No text selected in the focused widget.")
                     selected_text = ""
-        else:
-            # The focused window is an external application. Use the OS-level message.
-            print("Capturing from external app. Using targeted WM_COPY.")
-            remote_thread = win32process.GetWindowThreadProcessId(hwnd)[0]
-            current_thread = win32api.GetCurrentThreadId()
-            
-            try:
-                win32process.AttachThreadInput(current_thread, remote_thread, True)
-                hwnd_focus = win32gui.GetFocus()
-                win32process.AttachThreadInput(current_thread, remote_thread, False)
-                target_hwnd = hwnd_focus if hwnd_focus else hwnd
-                win32gui.PostMessage(target_hwnd, win32con.WM_COPY, 0, 0)
-                time.sleep(0.1) # Wait for clipboard to update
+            selected_text = selected_text or ""
+            pyperclip.copy(original_clipboard)
+            return selected_text.strip()
+
+        # external window branch
+        print("Capturing from external app. Trying robust methods.")
+
+        # 1) Attach thread input to be able to get focus control in remote thread
+        remote_thread_id = win32process.GetWindowThreadProcessId(hwnd)[0]
+        current_thread_id = win32api.GetCurrentThreadId()
+        attached = False
+        try:
+            attached = bool(AttachThreadInput(current_thread_id, remote_thread_id, True))
+        except Exception as e:
+            print(f"AttachThreadInput failed: {e}")
+            attached = False
+
+        try:
+            # attempt to get the control that actually has the focus
+            hwnd_focus = GetFocus()
+            target_hwnd = hwnd_focus if hwnd_focus else hwnd
+
+            # if focus is top-level, try to find an edit child
+            if target_hwnd == hwnd:
+                child_edit = _find_edit_child(hwnd)
+                if child_edit:
+                    target_hwnd = child_edit
+
+            # 2) Try SendMessageTimeout(WM_COPY) to target control
+            wm_ok = _send_wm_copy_timeout(target_hwnd)
+            if wm_ok:
+                # immediately read clipboard
                 selected_text = get_clipboard_text()
-            except Exception as attach_error:
-                print(f"Could not attach to thread: {attach_error}. Falling back.")
-                win32gui.PostMessage(hwnd, win32con.WM_COPY, 0, 0)
-                time.sleep(0.1)
-                selected_text = get_clipboard_text()
+                if selected_text:
+                    print("Captured via SendMessageTimeout(WM_COPY).")
+            else:
+                print("WM_COPY via SendMessageTimeout did not succeed or timed out.")
+
+            # 3) If clipboard empty, fallback to making window foreground and simulating Ctrl+C
+            if not selected_text:
+                try:
+                    # bring window to foreground, set focus, then send Ctrl+C
+                    SetForegroundWindow(hwnd)
+                    # Small pause to ensure window gets activation
+                    time.sleep(0.05)
+                    # try focusing the target control if possible
+                    try:
+                        win32gui.SetFocus(target_hwnd)
+                    except Exception:
+                        pass
+
+                    # use keyboard module to send a global Ctrl+C (works across many apps)
+                    keyboard.send('ctrl+c')
+                    time.sleep(0.05)
+                    selected_text = get_clipboard_text()
+                    if selected_text:
+                        print("Captured via simulated Ctrl+C.")
+                except Exception as e:
+                    print(f"Ctrl+C fallback failed: {e}")
+
+        finally:
+            # detach if we attached earlier
+            if attached:
+                try:
+                    AttachThreadInput(current_thread_id, remote_thread_id, False)
+                except Exception:
+                    pass
 
     except Exception as e:
         print(f"An unexpected capture error occurred: {e}")
-    
-    # Restore the original clipboard content
+
+    # Restore clipboard
     pyperclip.copy(original_clipboard)
-    
-    return selected_text.strip()
-# --- END NEW LOGIC ---
+    return (selected_text or "").strip()
+
 
 def on_app_closed():
     app_state.app_instance = None
@@ -212,7 +317,7 @@ def process_headless_capture(text, mode):
                 with open(paths.LAST_TAGS_FILE, "r") as f: last_tags_str = f.read().strip()
             except FileNotFoundError: pass
             tags_list = [tag.strip() for tag in last_tags_str.split(',') if tag.strip()]
-            if "vocabulary" in tags_list: tags_list.remove("vocabulary")
+            if "vocabulary" in last_tags_list: tags_list.remove("vocabulary")
             final_tags_str = ", ".join(tags_list)
         
         threading.Thread(

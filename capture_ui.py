@@ -21,10 +21,7 @@ class TextProcessorApp:
             try: self.root.iconbitmap(paths.ICON_PATH)
             except Exception: pass
 
-        # --- FIX: Make window non-modal by removing topmost and focus_force ---
-        # Only set topmost temporarily during initialization if needed
-        # self.root.attributes("-topmost", True)  # Commented out to prevent modal behavior
-        # --- END FIX ---
+        self.root.attributes("-topmost", True)
 
         self.on_close_callback = on_close_callback
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
@@ -75,6 +72,7 @@ class TextProcessorApp:
             justify="left", 
             padx=8, 
             pady=5,
+            # --- FIX 1: Add wraplength to prevent the label from being too wide ---
             wraplength=300 
         )
         self.placeholder_label.bind("<Enter>", self.show_tooltip)
@@ -111,6 +109,7 @@ class TextProcessorApp:
 
     def show_tooltip(self, event):
         """Places the custom tooltip label near the mouse, ensuring it stays within window bounds."""
+        # --- FIX 2: Smart positioning logic ---
         # Get mouse position relative to the main window
         x = self.root.winfo_pointerx() - self.root.winfo_rootx() + 15
         y = self.root.winfo_pointery() - self.root.winfo_rooty() + 15
@@ -147,37 +146,20 @@ class TextProcessorApp:
         else:
             self.placeholder_label.place(relx=0.5, rely=0.5, anchor="center")
         
-        # --- FIX: Improved window positioning and focus without forcing modality ---
         self.term_entry.focus_set()
         self.root.deiconify()
         self.root.lift()
-        # Only use focus_force if the window was opened programmatically, not from user interaction
-        # self.root.focus_force()  # Commented out to prevent modal behavior
-        self._gentle_foreground()
-        # --- END FIX ---
-
-    def _gentle_foreground(self):
-        """Bring window to front without forcing focus in a way that creates modal behavior."""
-        try:
-            self.root.update_idletasks()
-            # Use lift() and attributes to bring to front without stealing focus aggressively
-            self.root.lift()
-            self.root.attributes('-topmost', True)
-            self.root.after(100, lambda: self.root.attributes('-topmost', False))
-            # Don't use SetForegroundWindow as it can create modal-like behavior
-        except Exception: 
-            pass
+        self.root.focus_force()
+        self._force_foreground()
 
     def update_theme_dependent_styles(self):
         hover_bg_color = "#E0EFFF" if ctk.get_appearance_mode() == "Light" else "#4A4A4A"
         self.context_text.tag_config("hover", background=hover_bg_color)
 
     def _force_foreground(self):
-        """Legacy method - kept for compatibility but modified to be less aggressive."""
         try:
             self.root.update_idletasks()
-            # Use the gentler approach instead of SetForegroundWindow
-            self._gentle_foreground()
+            win32gui.SetForegroundWindow(self.root.winfo_id())
         except Exception: pass
 
     def switch_mode_by_name(self, mode_name: str):
@@ -361,14 +343,3 @@ class TextProcessorApp:
     def _on_ctrl_return_in_text(self, event):
         self.append_data(event)
         return "break"
-
-    def update_content(self, new_content):
-        """Method to update the content when window is already open."""
-        self.set_captured_text(new_content)
-
-    def edit_context(self):
-        """Method to open the window in edit mode."""
-        self.root.deiconify()
-        self.root.lift()
-        self._gentle_foreground()
-        self.context_text.focus_set()
