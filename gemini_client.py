@@ -30,6 +30,9 @@ def get_gemini_answer(client, model_name, question_text, system_instruction=None
             ),
             contents=[question_text]
         )
+        print(system_instruction)
+        print(question_text)
+        print(response.text)
         return response.text
     except Exception as e:
         print(f"🚨 An error occurred while calling the Gemini API: {e}")

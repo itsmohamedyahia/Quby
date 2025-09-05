@@ -41,10 +41,10 @@ class ReviewWindow:
         self.main_frame.grid_rowconfigure(0, weight=1)
 
         # --- UI Widgets ---
-        self.question_label = ctk.CTkLabel(self.main_frame, text="Loading...", font=ctk.CTkFont(size=20), wraplength=600)
+        self.question_label = ctk.CTkLabel(self.main_frame, text="Loading...", font=ctk.CTkFont(size=20), wraplength=600, justify="left", anchor="nw")
         self.question_label.grid(row=0, column=0, padx=20, pady=20, sticky="nsew")
 
-        self.answer_label = ctk.CTkLabel(self.main_frame, text="", font=ctk.CTkFont(size=16), wraplength=600, fg_color=("gray85", "gray17"))
+        self.answer_label = ctk.CTkLabel(self.main_frame, text="", font=ctk.CTkFont(size=16), wraplength=600, fg_color=("gray85", "gray17"), justify="left", anchor="nw")
         self.separator = ctk.CTkFrame(self.main_frame, height=2, fg_color="gray")
         self.controls_frame = ctk.CTkFrame(self.main_frame, fg_color="transparent")
         self.controls_frame.grid(row=2, column=0, padx=20, pady=20, sticky="ew")
