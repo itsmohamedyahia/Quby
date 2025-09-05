@@ -10,10 +10,8 @@ import threading
 import os
 import win32clipboard
 import win32gui
-import win32con
-import win32process
-import win32api
-import string
+import win32process # Re-added for PID check
+# Unused win32 imports have been kept out for clarity
 
 import app_state
 from config_manager import SETTINGS, HOTKEYS, save_settings
@@ -22,32 +20,10 @@ import ai_processor
 from capture_ui import TextProcessorApp
 import database
 
-
-import ctypes
-from ctypes import wintypes
-
-# constants
-SMTO_ABORTIFHUNG = 0x0002
-SEND_TIMEOUT_MS = 500
-WM_COPY = win32con.WM_COPY
-
-# ctypes prototypes
-user32 = ctypes.windll.user32
-SendMessageTimeoutW = user32.SendMessageTimeoutW
-AttachThreadInput = user32.AttachThreadInput
-GetWindowThreadProcessId = win32process.GetWindowThreadProcessId
-GetForegroundWindow = win32gui.GetForegroundWindow
-GetFocus = win32gui.GetFocus
-SetForegroundWindow = win32gui.SetForegroundWindow
-EnumChildWindows = win32gui.EnumChildWindows
-GetClassName = win32gui.GetClassName
-
-
-
-
 hotkey_handles = []
 
 def unregister_hotkeys():
+    """Removes all currently registered global hotkeys."""
     global hotkey_handles
     for handle in hotkey_handles:
         try: keyboard.remove_hotkey(handle)
@@ -55,9 +31,11 @@ def unregister_hotkeys():
     hotkey_handles = []
 
 def register_hotkeys():
+    """Registers all global hotkeys for the application."""
     global hotkey_handles
     unregister_hotkeys()
     try:
+        # Use a small delay with .after() to prevent race conditions with the GUI thread
         h1 = keyboard.add_hotkey(HOTKEYS["capture"], lambda: app_state.hidden_root.after(50, trigger_capture, False), suppress=True)
         h2 = keyboard.add_hotkey(HOTKEYS["manual"], lambda: app_state.hidden_root.after(50, trigger_capture, True), suppress=True)
         h3 = keyboard.add_hotkey(HOTKEYS["toggle"], lambda: app_state.hidden_root.after(50, toggle_no_gui_setting), suppress=True)
@@ -68,6 +46,7 @@ def register_hotkeys():
         print(f"Failed to register one or more hotkeys: {e}")
 
 def toggle_no_gui_setting():
+    """Toggles the headless mode setting."""
     SETTINGS["no_gui_in_learned_mode"] = not SETTINGS["no_gui_in_learned_mode"]
     save_settings()
     status = "ENABLED" if SETTINGS["no_gui_in_learned_mode"] else "DISABLED"
@@ -76,6 +55,7 @@ def toggle_no_gui_setting():
         app_state.tray_icon.update_menu()
 
 def get_clipboard_text():
+    """Safely retrieves text from the system clipboard."""
     for _ in range(5):
         try:
             win32clipboard.OpenClipboard()
@@ -90,152 +70,70 @@ def get_clipboard_text():
             except Exception: pass
     return ""
 
-def _send_wm_copy_timeout(hwnd, timeout_ms=SEND_TIMEOUT_MS):
-    """Send WM_COPY using SendMessageTimeout. Returns True if succeeded."""
-    try:
-        result = wintypes.DWORD()
-        # SMTO_ABORTIFHUNG ensures we don't hang forever
-        res = SendMessageTimeoutW(wintypes.HWND(hwnd),
-                                  wintypes.UINT(WM_COPY),
-                                  wintypes.WPARAM(0),
-                                  wintypes.LPARAM(0),
-                                  wintypes.UINT(SMTO_ABORTIFHUNG),
-                                  wintypes.UINT(timeout_ms),
-                                  ctypes.byref(result))
-        return bool(res)
-    except Exception as e:
-        print(f"_send_wm_copy_timeout failed: {e}")
-        return False
-
-def _find_edit_child(hwnd):
-    """
-    Try to find a child Edit/RichEdit control. Returns hwnd of child or None.
-    """
-    found = {"hwnd": None}
-    def _cb(child_hwnd, lparam):
-        try:
-            cls = GetClassName(child_hwnd).lower()
-            # common class names for editable text controls
-            if any(k in cls for k in ("edit", "richedit", "rich_edit", "richedit20", "richtextbox")):
-                found["hwnd"] = child_hwnd
-                return False  # stop enumeration
-        except Exception:
-            pass
-        return True  # continue
-    try:
-        EnumChildWindows(hwnd, _cb, None)
-    except Exception:
-        pass
-    return found["hwnd"]
-
 def capture_selected_text():
     """
-    Robust capture: own-widget -> WM_COPY to focused child via SendMessageTimeout ->
-    fallback to simulating Ctrl+C after attaching threads and bringing window to foreground.
+    Captures selected text using the best method based on whether the
+    focused window belongs to this application or an external one.
     """
-    original_clipboard = get_clipboard_text()
-    pyperclip.copy("")  # clear clipboard so we can detect capture
-    time.sleep(0.05)
-
-    selected_text = ""
-
     try:
-        hwnd = GetForegroundWindow()
-        if not hwnd:
-            return ""
+        hwnd = win32gui.GetForegroundWindow()
+        if not hwnd: return ""
 
-        _, remote_pid = GetWindowThreadProcessId(hwnd)
+        # Get the process ID of the foreground window
+        _, remote_pid = win32process.GetWindowThreadProcessId(hwnd)
         current_pid = os.getpid()
 
+        # --- HYBRID LOGIC ---
+        # Check if the focused window belongs to our own application
         if remote_pid == current_pid:
-            # own window -> use widget selection
             print("Capturing from own app window. Using direct widget text extraction.")
             focused_widget = app_state.hidden_root.focus_get()
             if focused_widget:
                 try:
+                    # Direct extraction is faster and doesn't touch the clipboard
                     selected_text = focused_widget.get("sel.first", "sel.last")
+                    return selected_text.strip()
                 except tk.TclError:
-                    selected_text = ""
-            selected_text = selected_text or ""
-            pyperclip.copy(original_clipboard)
-            return selected_text.strip()
-
-        # external window branch
-        print("Capturing from external app. Trying robust methods.")
-
-        # 1) Attach thread input to be able to get focus control in remote thread
-        remote_thread_id = win32process.GetWindowThreadProcessId(hwnd)[0]
-        current_thread_id = win32api.GetCurrentThreadId()
-        attached = False
-        try:
-            attached = bool(AttachThreadInput(current_thread_id, remote_thread_id, True))
-        except Exception as e:
-            print(f"AttachThreadInput failed: {e}")
-            attached = False
-
-        try:
-            # attempt to get the control that actually has the focus
-            hwnd_focus = GetFocus()
-            target_hwnd = hwnd_focus if hwnd_focus else hwnd
-
-            # if focus is top-level, try to find an edit child
-            if target_hwnd == hwnd:
-                child_edit = _find_edit_child(hwnd)
-                if child_edit:
-                    target_hwnd = child_edit
-
-            # 2) Try SendMessageTimeout(WM_COPY) to target control
-            wm_ok = _send_wm_copy_timeout(target_hwnd)
-            if wm_ok:
-                # immediately read clipboard
+                    # This happens if no text is selected or widget doesn't support it
+                    return ""
+            return ""
+        else:
+            # For external applications, use the reliable keyboard simulation method
+            print("Capturing from external app. Simulating Ctrl+C.")
+            original_clipboard = get_clipboard_text()
+            pyperclip.copy("")
+            selected_text = ""
+            try:
+                keyboard.send("ctrl+c")
+                time.sleep(0.1) # Give the OS a moment to update the clipboard
                 selected_text = get_clipboard_text()
-                if selected_text:
-                    print("Captured via SendMessageTimeout(WM_COPY).")
-            else:
-                print("WM_COPY via SendMessageTimeout did not succeed or timed out.")
-
-            # 3) If clipboard empty, fallback to making window foreground and simulating Ctrl+C
-            if not selected_text:
+            except Exception as e:
+                print(f"An unexpected capture error occurred: {e}")
+            finally:
+                # Restore the original clipboard content
                 try:
-                    # bring window to foreground, set focus, then send Ctrl+C
-                    SetForegroundWindow(hwnd)
-                    # Small pause to ensure window gets activation
-                    time.sleep(0.05)
-                    # try focusing the target control if possible
-                    try:
-                        win32gui.SetFocus(target_hwnd)
-                    except Exception:
-                        pass
-
-                    # use keyboard module to send a global Ctrl+C (works across many apps)
-                    keyboard.send('ctrl+c')
-                    time.sleep(0.05)
-                    selected_text = get_clipboard_text()
-                    if selected_text:
-                        print("Captured via simulated Ctrl+C.")
-                except Exception as e:
-                    print(f"Ctrl+C fallback failed: {e}")
-
-        finally:
-            # detach if we attached earlier
-            if attached:
-                try:
-                    AttachThreadInput(current_thread_id, remote_thread_id, False)
-                except Exception:
-                    pass
-
+                    win32clipboard.OpenClipboard()
+                    win32clipboard.EmptyClipboard()
+                    if original_clipboard:
+                        win32clipboard.SetClipboardText(original_clipboard, win32clipboard.CF_UNICODETEXT)
+                    win32clipboard.CloseClipboard()
+                except Exception as e_restore:
+                    print(f"Failed to restore original clipboard: {e_restore}")
+                    try: pyperclip.copy(original_clipboard)
+                    except: pass
+            
+            return selected_text.strip()
+            
     except Exception as e:
-        print(f"An unexpected capture error occurred: {e}")
-
-    # Restore clipboard
-    pyperclip.copy(original_clipboard)
-    return (selected_text or "").strip()
-
+        print(f"A general error occurred in capture_selected_text: {e}")
+        return ""
 
 def on_app_closed():
+    """Callback function to reset the global instance tracker when the capture UI is closed."""
     app_state.app_instance = None
 
 def trigger_capture(is_manual_open=False):
+    """The main logic for handling a capture hotkey press."""
     LAST_CAPTURE_TIME_FILE = os.path.join(paths.USER_DATA_DIR, "last_capture_time.txt")
     if not is_manual_open and SETTINGS["no_gui_in_learned_mode"]:
         try:
@@ -270,6 +168,7 @@ def trigger_capture(is_manual_open=False):
         app_state.app_instance.set_captured_text(selected_text)
 
 def trigger_edit():
+    """Handles the edit hotkey press."""
     if app_state.last_pending_snippet['timer'] is not None:
         print(f"Edit requested. Cancelling processing for snippet ID {app_state.last_pending_snippet['id']}.")
         app_state.last_pending_snippet['timer'].cancel()
@@ -289,6 +188,7 @@ def trigger_edit():
         app_state.app_instance.edit_context()
 
 def headless_confirm_stale_tags(tags):
+    """Pops up a confirmation dialog for stale tags in headless mode."""
     root = tk.Tk()
     root.withdraw()
     root.geometry(f"1x1+{root.winfo_screenwidth()//2}+{root.winfo_screenheight()//2}")
@@ -300,6 +200,7 @@ def headless_confirm_stale_tags(tags):
     return False
 
 def process_headless_capture(text, mode):
+    """Processes a capture in headless mode with mode-aware tagging."""
     print(f"Processing headless capture for mode: '{mode}'...")
     try:
         final_tags_str = ""
@@ -317,7 +218,7 @@ def process_headless_capture(text, mode):
                 with open(paths.LAST_TAGS_FILE, "r") as f: last_tags_str = f.read().strip()
             except FileNotFoundError: pass
             tags_list = [tag.strip() for tag in last_tags_str.split(',') if tag.strip()]
-            if "vocabulary" in last_tags_list: tags_list.remove("vocabulary")
+            if "vocabulary" in tags_list: tags_list.remove("vocabulary")
             final_tags_str = ", ".join(tags_list)
         
         threading.Thread(
