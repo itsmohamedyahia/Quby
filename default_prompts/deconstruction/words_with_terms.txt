@@ -1,0 +1,35 @@
+For each of the following terms: <{terms}>, what do they mean in the context of this sentence: 
+"{context}"? 
+
+I want an explanation of the meaning in the context, then 2 or 3 translations of this word including the current relevantt meaning: "{{term}}" in Arabic, its definition(s), and 2 sentence examples (preferably 1 for each meaning of the word, with their Arabic translations).
+
+Present the output as a JSON array of objects, an object for each term, where each object has a "question" key and an "answer" key.
+
+Example format (only to show format, not actual content):
+[
+{{
+"question": "What is the capital of France?",
+"answer": "The capital of France is Paris."
+}},
+{{
+"question": "What is the main function of a CPU?",
+"answer": "The main function of a Central Processing Unit (CPU) is to execute instructions and perform calculations."
+}}
+]
+
+The question key should be "what does <terms> mean in this context: {context}. Give a definition, a translation, and an example."
+
+The format inside the "answer" should look like this (everything inside one string):
+
+"answer": "
+Explanation: ...
+Translations: 
+
+Definition 1: ...
+Translation: ...
+- Example 1: ... → ...
+
+Definition 2: ...
+Translation: ...
+- Example 1: ... → ...
+"

@@ -13,7 +13,7 @@ class Browser_UI:
         self.win = ctk.CTkToplevel(master)
         self.win.title(f"{paths.APP_NAME} - Knowledge Browser")
         self.win.geometry("1000x600")
-        # self.win.grab_set()
+        self.win.grab_set()
 
         self._sort_reverse = False 
 

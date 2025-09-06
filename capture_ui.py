@@ -72,7 +72,6 @@ class TextProcessorApp:
             justify="left", 
             padx=8, 
             pady=5,
-            # --- FIX 1: Add wraplength to prevent the label from being too wide ---
             wraplength=300 
         )
         self.placeholder_label.bind("<Enter>", self.show_tooltip)
@@ -109,23 +108,13 @@ class TextProcessorApp:
 
     def show_tooltip(self, event):
         """Places the custom tooltip label near the mouse, ensuring it stays within window bounds."""
-        # --- FIX 2: Smart positioning logic ---
-        # Get mouse position relative to the main window
         x = self.root.winfo_pointerx() - self.root.winfo_rootx() + 15
         y = self.root.winfo_pointery() - self.root.winfo_rooty() + 15
-
-        # Force the widget to update its size internally
         self.tooltip_widget.update_idletasks() 
-
-        # Get the required width of the tooltip and the width of the main window
         tooltip_width = self.tooltip_widget.winfo_reqwidth()
         window_width = self.root.winfo_width()
-
-        # If placing the tooltip at the mouse position would push it off the right edge...
         if x + tooltip_width > window_width:
-            # ...then adjust the x-coordinate to align it to the right edge of the window.
-            x = window_width - tooltip_width - 5 # 5 is a small padding
-
+            x = window_width - tooltip_width - 5
         self.tooltip_widget.place(x=x, y=y)
         
     def hide_tooltip(self, event):
@@ -144,7 +133,10 @@ class TextProcessorApp:
             self.context_text.insert("end", text)
             self.placeholder_label.place_forget()
         else:
+            # If the text is empty, re-show the placeholder.
+            self.on_text_entry() # Hide existing label just in case
             self.placeholder_label.place(relx=0.5, rely=0.5, anchor="center")
+            self.context_text.bind("<Key>", self.on_text_entry)
         
         self.term_entry.focus_set()
         self.root.deiconify()
@@ -152,6 +144,11 @@ class TextProcessorApp:
         self.root.focus_force()
         self._force_foreground()
 
+    # --- ADD THIS METHOD ---
+    def update_content(self, text):
+        """Public method to update the content of an already-open window."""
+        self.set_captured_text(text)
+        
     def update_theme_dependent_styles(self):
         hover_bg_color = "#E0EFFF" if ctk.get_appearance_mode() == "Light" else "#4A4A4A"
         self.context_text.tag_config("hover", background=hover_bg_color)
@@ -258,7 +255,6 @@ class TextProcessorApp:
         except FileNotFoundError:
             self.last_tags = ""
         self.all_tags = database.get_all_unique_tags()
-        # print(f"Loaded {len(self.all_tags)} unique tags for autocomplete.") # Can be noisy, optional
 
     def _save_last_tags(self):
         current_tags = self.tag_entry.get().strip()

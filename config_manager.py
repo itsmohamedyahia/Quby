@@ -102,35 +102,61 @@ def _deep_update(source, overrides):
             source[key] = value
     return source
 
+def _create_user_config_diff(defaults, current):
+    """
+    Recursively compares the current config to the defaults and returns a
+    dictionary containing only the user's changes or additions.
+    """
+    diff = {}
+    for key, current_value in current.items():
+        default_value = defaults.get(key)
+        
+        if default_value is None:
+            diff[key] = current_value
+            continue
+
+        if isinstance(current_value, dict) and isinstance(default_value, dict):
+            nested_diff = _create_user_config_diff(default_value, current_value)
+            if nested_diff:
+                diff[key] = nested_diff
+        elif current_value != default_value:
+            # The logic in settings_ui now prevents current_value from being an empty string,
+            # so this comparison is now safe and sufficient.
+            diff[key] = current_value
+            
+    return diff
+
 def load_ai_config():
     """
     Loads the user's AI config from disk, overriding the defaults.
-    Any new default settings will be preserved if not in the user's file.
     """
     global AI_CONFIG
-    # Start with a fresh copy of the defaults
+    # Start with a fresh copy of the defaults. This is the key.
     AI_CONFIG = copy.deepcopy(DEFAULT_AI_CONFIG)
     
     if os.path.exists(paths.AI_CONFIG_FILE):
         try:
             with open(paths.AI_CONFIG_FILE, "r", encoding="utf-8") as f:
                 user_config = json.load(f)
-            # Recursively update the defaults with the user's saved settings
+            # Apply the user's saved overrides on top of the fresh defaults.
             AI_CONFIG = _deep_update(AI_CONFIG, user_config)
         except (json.JSONDecodeError, TypeError) as e:
             print(f"Error loading AI config file, it might be corrupted. Using defaults. Error: {e}")
-            # If the file is broken, we fall back to the defaults and save them
+            # Saving will now create a clean (likely empty) config file.
             save_ai_config()
     else:
-        # If the file doesn't exist, create it with the default values
+        # If no user config exists, create one.
         save_ai_config()
 
-
 def save_ai_config():
-    """Saves the current AI_CONFIG to the user's data directory."""
+    """
+    Saves only the user's modifications to the AI config.
+    """
     try:
+        user_overrides = _create_user_config_diff(DEFAULT_AI_CONFIG, AI_CONFIG)
         with open(paths.AI_CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(AI_CONFIG, f, indent=4)
+            json.dump(user_overrides, f, indent=4)
+        print("User AI config overrides saved successfully.")
     except Exception as e:
         print(f"Error saving AI config: {e}")
 

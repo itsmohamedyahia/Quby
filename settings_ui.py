@@ -1,3 +1,5 @@
+# settings_ui.py
+
 import customtkinter as ctk
 from tkinter import ttk, messagebox
 import tkinter as tk
@@ -7,6 +9,7 @@ import copy
 
 import app_state
 import paths
+# IMPORTANT: Import the master default config to compare against
 from config_manager import SETTINGS, HOTKEYS, AI_CONFIG, DEFAULT_SETTINGS, DEFAULT_HOTKEYS, DEFAULT_AI_CONFIG, save_settings, save_hotkeys, save_ai_config, apply_ui_theme
 import app_logic
 
@@ -123,17 +126,29 @@ class SettingsWindow:
         decon_tab = prompts_notebook.add("Deconstruction Prompts")
         synth_tab = prompts_notebook.add("Synthesis Prompts")
 
+        # --- Deconstruction ---
         decon_tab.grid_columnconfigure(1, weight=3); decon_tab.grid_rowconfigure(1, weight=1)
         self.decon_prompts_data = AI_CONFIG.get("deconstruction_prompts", {}).copy()
         ctk.CTkLabel(decon_tab, text="Prompts for initial text capture:", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=2, padx=10, pady=10, sticky="w")
-        self.decon_listbox = tk.Listbox(decon_tab, width=30, exportselection=False)
+        
+        # Frame to hold the listbox and its reset button
+        decon_list_frame = ctk.CTkFrame(decon_tab, fg_color="transparent")
+        decon_list_frame.grid(row=1, column=0, padx=(10,5), pady=5, sticky="ns")
+        decon_list_frame.grid_rowconfigure(0, weight=1) # Make listbox expand
+        
+        self.decon_listbox = tk.Listbox(decon_list_frame, width=30, exportselection=False)
         for key in self.decon_prompts_data.keys(): self.decon_listbox.insert("end", key)
-        self.decon_listbox.grid(row=1, column=0, padx=(10,5), pady=5, sticky="ns")
+        self.decon_listbox.grid(row=0, column=0, sticky="ns")
         self.decon_listbox.bind("<<ListboxSelect>>", self.on_decon_prompt_select)
+
+        # NEW: Button to reset the selected prompt to its default value
+        ctk.CTkButton(decon_list_frame, text="Reset Selected Prompt", command=self.reset_selected_decon_prompt).grid(row=1, column=0, pady=(5,0))
+
         self.decon_prompt_editor = ctk.CTkTextbox(decon_tab, wrap="word")
         self.decon_prompt_editor.grid(row=1, column=1, padx=(5,10), pady=5, sticky="nsew")
         self.decon_prompt_editor.bind("<KeyRelease>", self.on_decon_prompt_edit)
         
+        # --- Synthesis ---
         synth_tab.grid_columnconfigure(1, weight=3); synth_tab.grid_rowconfigure(1, weight=1)
         self.synth_prompts_data = AI_CONFIG.get("synthesis_prompts", {}).copy()
         ctk.CTkLabel(synth_tab, text="Prompts for merging mature cards:", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=2, padx=10, pady=10, sticky="w")
@@ -144,10 +159,14 @@ class SettingsWindow:
         for key in self.synth_prompts_data.keys(): self.synth_listbox.insert("end", key)
         self.synth_listbox.grid(row=0, column=0, columnspan=2, sticky="ns")
         self.synth_listbox.bind("<<ListboxSelect>>", self.on_synth_prompt_select)
+        
         btn_bar = ctk.CTkFrame(synth_list_frame, fg_color="transparent")
         btn_bar.grid(row=1, column=0, columnspan=2, pady=(5,0))
         ctk.CTkButton(btn_bar, text="+ Add", width=80, command=self.add_synth_rule).pack(side="left", padx=2)
         ctk.CTkButton(btn_bar, text="- Remove", width=80, command=self.remove_synth_rule).pack(side="left", padx=2)
+        # NEW: Button to reset the selected synthesis prompt
+        ctk.CTkButton(btn_bar, text="Reset Selected", width=120, command=self.reset_selected_synth_prompt).pack(side="left", padx=2)
+
         self.synth_prompt_editor = ctk.CTkTextbox(synth_tab, wrap="word")
         self.synth_prompt_editor.grid(row=1, column=1, padx=(5,10), pady=5, sticky="nsew")
         self.synth_prompt_editor.bind("<KeyRelease>", self.on_synth_prompt_edit)
@@ -292,6 +311,21 @@ class SettingsWindow:
             self.rebuild_delay_tree()
 
     def save(self):
+        # --- NEW: Validation Step for Prompts ---
+        all_prompts = {
+            **self.decon_prompts_data,
+            **self.synth_prompts_data
+        }
+        for key, prompt in all_prompts.items():
+            if not prompt or not prompt.strip():
+                messagebox.showwarning(
+                    "Input Error",
+                    f"The prompt for '{key}' cannot be empty. Please provide content or reset it to its default value.",
+                    parent=self.win
+                )
+                return # Stop the save operation
+
+        # --- Original Save Logic (now runs only if validation passes) ---
         SETTINGS["ui_theme"] = self.theme_var.get()
         SETTINGS["no_gui_in_learned_mode"] = self.no_gui_var.get()
         SETTINGS["enable_stale_tags_check"] = self.stale_check_var.get()
@@ -303,37 +337,83 @@ class SettingsWindow:
             return
         SETTINGS["review_sort_order"] = self.sort_order_var.get()
         save_settings(); apply_ui_theme()
+
         for key, entry in self.hotkey_entries.items(): HOTKEYS[key] = entry.get()
         save_hotkeys(); app_logic.register_hotkeys()
+
         AI_CONFIG["model_name"] = self.ai_model_entry.get()
         AI_CONFIG["deconstruction_prompts"] = self.decon_prompts_data
         AI_CONFIG["synthesis_prompts"] = self.synth_prompts_data
         AI_CONFIG["synthesis_review_delay_days"] = self.delays_data
         save_ai_config()
+
         messagebox.showinfo("Success", "All settings have been saved.", parent=self.win)
+    def reset_selected_decon_prompt(self):
+        selection = self.decon_listbox.curselection()
+        if not selection: return
+        key = self.decon_listbox.get(selection[0])
+        default_prompt = DEFAULT_AI_CONFIG["deconstruction_prompts"].get(key)
+        if default_prompt is None:
+            messagebox.showinfo("Info", "This is a custom prompt with no default value.", parent=self.win)
+            return
+        self.decon_prompts_data[key] = default_prompt
+        self.decon_prompt_editor.delete("1.0", "end")
+        self.decon_prompt_editor.insert("1.0", default_prompt)
+        messagebox.showinfo("Success", f"Prompt '{key}' has been reset to its default.", parent=self.win)
+
+    def reset_selected_synth_prompt(self):
+        selection = self.synth_listbox.curselection()
+        if not selection: return
+        key = self.synth_listbox.get(selection[0])
+        default_prompt = DEFAULT_AI_CONFIG["synthesis_prompts"].get(key)
+        if default_prompt is None:
+            messagebox.showinfo("Info", "This is a custom prompt with no default value.", parent=self.win)
+            return
+        self.synth_prompts_data[key] = default_prompt
+        self.synth_prompt_editor.delete("1.0", "end")
+        self.synth_prompt_editor.insert("1.0", default_prompt)
+        messagebox.showinfo("Success", f"Prompt '{key}' has been reset to its default.", parent=self.win)
+
+    def refresh_ui_from_config(self):
+        """Reloads all values in the settings UI from the global config variables."""
+        self.theme_var.set(SETTINGS.get("ui_theme", "dark"))
+        self.no_gui_var.set(SETTINGS["no_gui_in_learned_mode"])
+        self.ai_model_entry.delete(0, "end"); self.ai_model_entry.insert(0, AI_CONFIG.get("model_name", ""))
+        self.stale_check_var.set(SETTINGS["enable_stale_tags_check"])
+        self.stale_hours_entry.delete(0, "end"); self.stale_hours_entry.insert(0, SETTINGS["stale_tags_hours"])
+        for key, entry in self.hotkey_entries.items():
+            entry.delete(0, "end"); entry.insert(0, HOTKEYS.get(key, ""))
+        
+        self.decon_prompts_data = AI_CONFIG.get("deconstruction_prompts", {}).copy()
+        self.synth_prompts_data = AI_CONFIG.get("synthesis_prompts", {}).copy()
+        self.decon_listbox.delete(0, "end")
+        self.synth_listbox.delete(0, "end")
+        for key in sorted(self.decon_prompts_data.keys()): self.decon_listbox.insert("end", key)
+        for key in sorted(self.synth_prompts_data.keys()): self.synth_listbox.insert("end", key)
+        
+        if self.decon_listbox.size() > 0: self.decon_listbox.selection_set(0); self.decon_listbox.event_generate("<<ListboxSelect>>")
+        if self.synth_listbox.size() > 0: self.synth_listbox.selection_set(0); self.synth_listbox.event_generate("<<ListboxSelect>>")
+
+        self.sort_order_var.set(SETTINGS.get("review_sort_order", "Due First"))
+        self.delays_data = AI_CONFIG.get("synthesis_review_delay_days", {}).copy()
+        self.rebuild_delay_tree()
 
     def reset_defaults(self):
-        """Resets config and re-opens the settings window to show the changes."""
+        """Resets config in memory and refreshes the UI to show the changes."""
         confirmed = messagebox.askyesno("Confirm Reset", 
-            "Are you sure you want to reset ALL settings to their original defaults?",
+            "Are you sure you want to reset ALL settings to their original defaults?\n(This will not be saved until you press 'Save'.)",
             parent=self.win)
         if not confirmed: return
 
-        # Reset the global config dictionaries in memory by deep copying the defaults
         global SETTINGS, HOTKEYS, AI_CONFIG
         SETTINGS.clear(); SETTINGS.update(DEFAULT_SETTINGS)
         HOTKEYS.clear(); HOTKEYS.update(DEFAULT_HOTKEYS)
-        # Use the imported module-level constant for the true default
-        from config_manager import DEFAULT_AI_CONFIG
         AI_CONFIG.clear(); AI_CONFIG.update(copy.deepcopy(DEFAULT_AI_CONFIG))
         
-        # Save the reset configs to disk
-        save_settings()
-        save_hotkeys()
-        save_ai_config()
-        
-        print("Settings have been reset to defaults. Re-opening window.")
-        
+        print("In-memory settings have been reset to defaults.")
+        self.refresh_ui_from_config()
+        messagebox.showinfo("Reset", "All settings have been reset. Press 'Save' to make the changes permanent.", parent=self.win)
+
     def close(self):
         if self.edit_widget: self.edit_widget.destroy()
         app_state.settings_window = None

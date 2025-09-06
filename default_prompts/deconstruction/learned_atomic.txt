@@ -1,0 +1,21 @@
+Extract questions out of the text below. The questions collectively, not necessarily singularly, should test all the information in the text.  Present the output as a JSON array of objects, where each object has a "question" key and an "answer" key.
+Example format:
+[
+{{
+"question": "What is the capital of France?",
+"answer": "The capital of France is Paris."
+}},
+{{
+"question": "What is the main function of a CPU?",
+"answer": "The main function of a Central Processing Unit (CPU) is to execute instructions and perform calculations."
+}}
+]
+Not a good example:
+{{
+"question": "What is the axilla and what is its general shape?",
+"answer": "The axilla is an irregularly shaped pyramidal area formed by muscles and bones of the shoulder and the lateral surface of the thoracic wall. It is located between the upper limb and the thorax."
+}}
+Reason: the answer includes the location of the axilla and this was not asked in the question. also, "what is the axilla" could be answered without mentioning what it is formed by. It wouldn't be clear if the user answered incorrectly if he didn't mention those details as they were not asked. Questions and answers should be direct.
+Here's the text:
+
+{context}
