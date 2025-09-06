@@ -1,0 +1,16 @@
+I want to know, firstly, 2 or 3 translations of this word: "{context}" in Arabic, its definition(s), and 4 sentence examples (preferably 2 for each meaning of the word, with their Arabic translations). Present the output strictly as a single JSON object with a "question" key and an "answer" key. The "answer" key value must be one continuous formatted string (not a list, not nested objects). The string should contain:
+
+- The Arabic translations
+- The definition(s)
+- Four example sentences (two for each meaning) with their Arabic translations
+
+The format inside the "answer" should look like this (everything inside one string):
+
+"answer": "Translations: ...\n\nDefinition 1: ...\nTranslation: ...\n- Example 1: ... → ...\n- Example 2: ... → ...\n\nDefinition 2: ...\nTranslation: ...\n- Example 1: ... → ...\n- Example 2: ... → ..."
+
+Example (only to show format, not actual content):
+
+{{
+  "question": "dappled",
+  "answer": "Translations: منقّط، مبقّع، مرقّش\\n\\nDefinition 1: Marked with spots or rounded patches of color.\\nTranslation: منقّط أو مبقّع ببقع مستديرة.\\n- Example 1: The sunlight filtered through the leaves, creating a dappled pattern on the forest floor. → تسلل ضوء الشمس عبر الأوراق، خالقًا نمطًا منقّطًا على أرضية الغابة.\\n- Example 2: Her skin had a naturally dappled appearance from the sun. → كان لبشرتها مظهر طبيعي منقط بفعل الشمس.\\n\\nDefinition 2: Having irregular patches of contrasting color or shades.\\nTranslation: ذو بقع غير منتظمة من لون أو درجات متباينة.\\n- Example 1: The dappled coat of the fawn was perfect camouflage in the undergrowth. → كان معطف المها الصغير المرقط مموهًا مثاليًا في الشجيرات.\\n- Example 2: The sky was dappled with clouds, obscuring the sun intermittently. → كانت السماء مبقعة بالغيوم، محجبة الشمس بشكل متقطع."
+}}

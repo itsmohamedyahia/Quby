@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 import tkinter as tk
 import json
 import os
+import copy
 
 import app_state
 import paths
@@ -318,11 +319,13 @@ class SettingsWindow:
             parent=self.win)
         if not confirmed: return
 
-        # Reset the global config dictionaries in memory
+        # Reset the global config dictionaries in memory by deep copying the defaults
         global SETTINGS, HOTKEYS, AI_CONFIG
         SETTINGS.clear(); SETTINGS.update(DEFAULT_SETTINGS)
         HOTKEYS.clear(); HOTKEYS.update(DEFAULT_HOTKEYS)
-        AI_CONFIG.clear(); AI_CONFIG.update(json.loads(json.dumps(DEFAULT_AI_CONFIG))) # Deep copy
+        # Use the imported module-level constant for the true default
+        from config_manager import DEFAULT_AI_CONFIG
+        AI_CONFIG.clear(); AI_CONFIG.update(copy.deepcopy(DEFAULT_AI_CONFIG))
         
         # Save the reset configs to disk
         save_settings()
@@ -330,11 +333,6 @@ class SettingsWindow:
         save_ai_config()
         
         print("Settings have been reset to defaults. Re-opening window.")
-        
-        # Close the current window and open a new one, which will load the fresh configs
-        master = self.win.master
-        self.close()
-        open_settings_window(master)
         
     def close(self):
         if self.edit_widget: self.edit_widget.destroy()

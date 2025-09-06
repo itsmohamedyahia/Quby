@@ -4,6 +4,8 @@ import os
 import json
 import customtkinter as ctk
 import paths
+import importlib.resources  # <-- Import the necessary library
+import copy # <-- Import copy module
 
 # --- Settings ---
 DEFAULT_SETTINGS = {
@@ -22,16 +24,44 @@ SETTINGS = DEFAULT_SETTINGS.copy()
 DEFAULT_HOTKEYS = { "capture": "ctrl+alt+s", "manual":  "ctrl+alt+q", "toggle":  "ctrl+alt+g", "edit":    "ctrl+alt+e" }
 HOTKEYS = DEFAULT_HOTKEYS.copy()
 
-# --- AI Settings ---
-DEFAULT_AI_CONFIG = { 
-                     "model_name": "gemini-2.5-flash-lite", 
-                     "deconstruction_prompts": 
-                         { "words_no_terms": "I want to know firstly 2 or 3 translations of this word: \"{context}\" in Arabic, its definition(s), and 4 sentence examples (preferably 2 for each meaning of the word, and with their Arabic translations). Present the output strictly as a single JSON object with a \"question\" key and an \"answer\" key. The \"answer\" key value must be one continuous formatted string (not a list, not nested objects). The string should contain: The Arabic translations The definition(s) Four example sentences (two for each meaning) with their Arabic translations The format inside \"answer\" should look like this (everything inside one string): \"answer\": \"Translations: ...\\n\\nDefinition 1: ...\\nTranslation: ...\\n- Example 1: ... → ...\\n- Example 2: ... → ...\\n\\nDefinition 2: ...\\nTranslation: ...\\n- Example 1: ... → ...\\n- Example 2: ... → ...\" Example (only to show format, not actual content): {{ \"question\": \"dappled\", \"answer\": \"Translations: منقّط، مبقّع، مرقّش\\n\\nDefinition 1: Marked with spots or rounded patches of color.\\nTranslation: منقّط أو مبقّع ببقع مستديرة.\\n- Example 1: The sunlight filtered through the leaves, creating a dappled pattern on the forest floor. → تسلل ضوء الشمس عبر الأوراق، خالقًا نمطًا منقّطًا على أرضية الغابة.\\n- Example 2: Her skin had a naturally dappled appearance from the sun. → كان لبشرتها مظهر طبيعي منقط بفعل الشمس.\\n\\nDefinition 2: Having irregular patches of contrasting color or shades.\\nTranslation: ذو بقع غير منتظمة من لون أو درجات متباينة.\\n- Example 1: The dappled coat of the fawn was perfect camouflage in the undergrowth. → كان معطف المها الصغير المرقط مموهًا مثاليًا في الشجيرات.\\n- Example 2: The sky was dappled with clouds, obscuring the sun intermittently. → كانت السماء مبقعة بالغيوم، محجبة الشمس بشكل متقطع.\" }}", 
-                          
-                          "words_with_terms": "For each of the following terms: <{terms}>, what do they mean in the context of this sentence: \"{context}\"? For each term, give me the reply as a separate object in a JSON array, where each object has a 'question' and 'answer' key.", "questions_no_terms": "Take the following question and provide a concise, accurate answer. Rephrase the original question if necessary for clarity. Present the output as a single JSON object with a \"question\" key and an \"answer\" key. The question is: \"{context}\"", "questions_with_terms": "For each of the following terms: <{terms}>, what do they mean in the context of this question: \"{context}\"? For each term, give me the reply as a separate object in a JSON array, where each object has a 'question' and 'answer' key.", "learned_atomic": "Extract atomic facts from the text below. Each fact should be a distinct question-answer pair. Present the output as a JSON array of objects, where each object has a \"question\" key and an \"answer\" key.\n\nHere's the text:\n\n{context}" }, 
-                         
-                         "synthesis_prompts": { "default": "These two facts are related. Create a higher-level question that requires understanding both facts to answer correctly. Present the output as a single JSON object with a \"question\" key and an \"answer\" key.", "learned_level_2": "These two level 2 facts are related. Create a 'compare and contrast' question based on them. Present the output as a single JSON object with a \"question\" key and an \"answer\" key.", "words_level_2": "Combine these two level 2 vocabulary words into a single complex sentence and ask for the definition of both. Present the output as a single JSON object with a \"question\" key and an \"answer\" key." }, "synthesis_review_delay_days": { "default": "1", "2": "4", "3": "8", "4": "16", "5": "24", "6": "32", "7": "48", "8": "72" } }
-AI_CONFIG = DEFAULT_AI_CONFIG.copy()
+# --- NEW: Helper function to load prompts from the package data ---
+def _load_prompts_from_package(category, prompt_keys):
+    """
+    Loads prompts from .txt files stored within the application's package data.
+    - category (str): The sub-folder name (e.g., 'deconstruction').
+    - prompt_keys (list): A list of prompt filenames (without extension).
+    """
+    prompts = {}
+    for key in prompt_keys:
+        try:
+            # Access the data file within the 'default_prompts' package
+            resource_path = importlib.resources.files('default_prompts').joinpath(category, f"{key}.txt")
+            prompts[key] = resource_path.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            print(f"FATAL: Embedded prompt file not found: default_prompts/{category}/{key}.txt")
+            prompts[key] = "" 
+        except Exception as e:
+            print(f"FATAL: Error loading embedded prompt {key}: {e}")
+            prompts[key] = ""
+    return prompts
+
+# --- AI Settings (Now loaded from embedded package data) ---
+DECONSTRUCTION_PROMPT_KEYS = [
+    "words_no_terms", "words_with_terms", "questions_no_terms",
+    "questions_with_terms", "learned_atomic"
+]
+
+SYNTHESIS_PROMPT_KEYS = [
+    "default", "learned_level_2", "words_level_2"
+]
+
+DEFAULT_AI_CONFIG = {
+    "model_name": "gemini-2.5-flash-lite",
+    "deconstruction_prompts": _load_prompts_from_package("deconstruction", DECONSTRUCTION_PROMPT_KEYS),
+    "synthesis_prompts": _load_prompts_from_package("synthesis", SYNTHESIS_PROMPT_KEYS),
+    "synthesis_review_delay_days": { "default": "1", "2": "4", "3": "8", "4": "16", "5": "24", "6": "32", "7": "48", "8": "72" }
+}
+AI_CONFIG = copy.deepcopy(DEFAULT_AI_CONFIG) # Start with a deep copy of the defaults
 
 def load_settings():
     if not os.path.exists(paths.SETTINGS_FILE): save_settings()
@@ -63,26 +93,46 @@ def save_hotkeys():
         with open(paths.HOTKEYS_FILE, "w", encoding="utf-8") as f: json.dump(HOTKEYS, f, indent=2)
     except Exception as e: print(f"Error saving hotkeys: {e}")
 
+def _deep_update(source, overrides):
+    """Recursively update a dictionary."""
+    for key, value in overrides.items():
+        if isinstance(value, dict) and key in source:
+            source[key] = _deep_update(source.get(key, {}), value)
+        else:
+            source[key] = value
+    return source
+
 def load_ai_config():
-    if not os.path.exists(paths.AI_CONFIG_FILE): save_ai_config()
-    try:
-        with open(paths.AI_CONFIG_FILE, "r", encoding="utf-8") as f: data = json.load(f)
-        for main_key, main_value in DEFAULT_AI_CONFIG.items():
-            if isinstance(main_value, dict):
-                if main_key not in data: data[main_key] = {}
-                for sub_key, sub_value in main_value.items():
-                    if sub_key not in data[main_key]: data[main_key][sub_key] = sub_value
-            else:
-                if main_key not in data: data[main_key] = main_value
-        # Use global keyword to modify the actual global dictionary
-        global AI_CONFIG
-        AI_CONFIG = data
-    except Exception as e: print(f"Error loading AI config: {e}")
+    """
+    Loads the user's AI config from disk, overriding the defaults.
+    Any new default settings will be preserved if not in the user's file.
+    """
+    global AI_CONFIG
+    # Start with a fresh copy of the defaults
+    AI_CONFIG = copy.deepcopy(DEFAULT_AI_CONFIG)
+    
+    if os.path.exists(paths.AI_CONFIG_FILE):
+        try:
+            with open(paths.AI_CONFIG_FILE, "r", encoding="utf-8") as f:
+                user_config = json.load(f)
+            # Recursively update the defaults with the user's saved settings
+            AI_CONFIG = _deep_update(AI_CONFIG, user_config)
+        except (json.JSONDecodeError, TypeError) as e:
+            print(f"Error loading AI config file, it might be corrupted. Using defaults. Error: {e}")
+            # If the file is broken, we fall back to the defaults and save them
+            save_ai_config()
+    else:
+        # If the file doesn't exist, create it with the default values
+        save_ai_config()
+
 
 def save_ai_config():
+    """Saves the current AI_CONFIG to the user's data directory."""
     try:
-        with open(paths.AI_CONFIG_FILE, "w", encoding="utf-8") as f: json.dump(AI_CONFIG, f, indent=4)
-    except Exception as e: print(f"Error saving AI config: {e}")
+        with open(paths.AI_CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(AI_CONFIG, f, indent=4)
+    except Exception as e:
+        print(f"Error saving AI config: {e}")
 
 def apply_ui_theme():
     # Import here to avoid circular dependencies at top level
