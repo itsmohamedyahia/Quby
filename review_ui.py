@@ -4,13 +4,15 @@ import customtkinter as ctk
 import database
 import ai_processor
 from config_manager import SETTINGS # Import SETTINGS
-
+import ui_utils
 
 class ReviewWindow:
     def __init__(self, master, on_back_callback=None):
         self.win = ctk.CTkToplevel(master)
         self.win.title("Cognitive Forge - Review")
         self.win.geometry("700x550")
+        ui_utils.center_window(self.win)
+
         
         self.on_back_callback = on_back_callback
         

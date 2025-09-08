@@ -7,13 +7,14 @@ import datetime
 from tkinter import messagebox
 import card_viewer_ui
 import paths
+import ui_utils
 
 class Browser_UI:
     def __init__(self, master):
         self.win = ctk.CTkToplevel(master)
         self.win.title(f"{paths.APP_NAME} - Knowledge Browser")
         self.win.geometry("1000x600")
-        self.win.grab_set()
+        ui_utils.center_window(self.win)
 
         self._sort_reverse = False 
 

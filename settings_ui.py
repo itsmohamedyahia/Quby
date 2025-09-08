@@ -12,12 +12,14 @@ import paths
 # IMPORTANT: Import the master default config to compare against
 from config_manager import SETTINGS, HOTKEYS, AI_CONFIG, DEFAULT_SETTINGS, DEFAULT_HOTKEYS, DEFAULT_AI_CONFIG, save_settings, save_hotkeys, save_ai_config, apply_ui_theme
 import app_logic
+import ui_utils
 
 class SettingsWindow:
     def __init__(self, master):
         self.win = ctk.CTkToplevel(master)
         self.win.title(f"{paths.APP_NAME} - Settings")
-        self.win.geometry("850x650")
+        ui_utils.center_window(self.win, 850, 650)
+
         if os.path.exists(paths.ICON_PATH):
             try: self.win.iconbitmap(paths.ICON_PATH)
             except Exception: pass

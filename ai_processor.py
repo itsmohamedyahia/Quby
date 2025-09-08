@@ -11,6 +11,7 @@ import gemini_client
 import config_manager # Use config_manager for access to AI_CONFIG
 
 status_callback = print
+post_capture_callback = None 
 
 _is_online = False
 _job_processor_thread = None
@@ -30,37 +31,44 @@ def check_internet(host="8.8.8.8", port=53, timeout=3):
         return False
 
 def add_learning_item(snippet_id, qa_pair):
-    """Adds a single Q&A pair to the learning_items table."""
+    """Adds a single Q&A pair and returns the new item's ID."""
     conn = database.get_db_connection()
     cursor = conn.cursor()
     due_date = datetime.datetime.now()
+    new_item_id = None
     try:
         cursor.execute(
             "INSERT INTO learning_items (snippet_id, question, answer, item_type, srs_due_date) VALUES (?, ?, ?, ?, ?)",
             (snippet_id, qa_pair['question'], qa_pair['answer'], 'atomic', due_date)
         )
+        new_item_id = cursor.lastrowid # <-- GET THE ID
         conn.commit()
-        print(f"  -> Added learning item: {qa_pair['question']}")
+        print(f"  -> Added learning item #{new_item_id}: {qa_pair['question']}")
     except Exception as e:
         print(f"  -> Database error while adding learning item: {e}")
     finally:
         conn.close()
+    return new_item_id # <-- RETURN THE ID
 
 # --- Capture Pipeline ---
 
-def main_process_capture(mode, context, terms, tags):
+def main_process_capture(mode, context, terms, tags, show_afterwards=False): 
     """Offline-aware entry point for processing new captures."""
     if check_internet():
         print("🌐 Online. Processing capture immediately and checking queue.")
-        # Run in a thread to not block the UI
-        threading.Thread(target=process_capture, args=(mode, context, terms, tags), daemon=True).start()
+        threading.Thread(
+            target=process_capture,
+            args=(mode, context, terms, tags, show_afterwards), 
+            daemon=True
+        ).start()
         process_job_queue()
     else:
         print("🔌 Offline. Queuing capture for later.")
+        # Note: The "show afterwards" feature is online-only for simplicity.
         payload = {'mode': mode, 'context': context, 'terms': terms, 'tags': tags}
         database.add_job_to_queue('PROCESS_CAPTURE', payload)
 
-def process_capture(mode, context, terms, tags):
+def process_capture(mode, context, terms, tags, show_afterwards=False):
     """The actual AI processing logic for a capture (the 'worker' function)."""
     print(f"🧠 Processing new capture: mode='{mode}', tags='{tags}'")
     config = config_manager.AI_CONFIG # Use config_manager
@@ -89,9 +97,26 @@ def process_capture(mode, context, terms, tags):
         snippet_content = f"Source for {len(qa_pairs)} card(s).\nContext: {context}\nTerms: {terms}"
         snippet_id = database.add_snippet(snippet_content, tags=tags, source_mode=mode)
         
+        # --- NEW: List to hold data for the card viewer ---
+        newly_created_cards = []
+        
         for pair in qa_pairs:
             if 'question' in pair and 'answer' in pair:
-                add_learning_item(snippet_id, pair)
+                # --- CHANGE: Capture the ID returned by the function ---
+                new_item_id = add_learning_item(snippet_id, pair)
+                if new_item_id:
+                    # --- NEW: Add the new card's data to our list ---
+                    newly_created_cards.append({
+                        'id': new_item_id,
+                        'question': pair['question'],
+                        'answer': pair['answer']
+                    })
+
+        # --- NEW: Check if the card viewer should be shown ---
+        if show_afterwards and newly_created_cards and post_capture_callback:
+            print(f"-> Triggering post-capture callback for {len(newly_created_cards)} new cards.")
+            post_capture_callback(newly_created_cards)
+            
     except Exception as e:
         print(f"  -> An unexpected error occurred during processing: {e}")
         print(f"  -> Raw AI response was: {ai_response_text}")

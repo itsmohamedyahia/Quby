@@ -8,6 +8,7 @@ import paths
 import tkinter as tk
 # --- FIX: Import functions from their new, correct locations ---
 from app_logic import trigger_capture
+import ui_utils
 
 ICON_PATH = "" 
 
@@ -21,7 +22,8 @@ class DashboardWindow:
             try: self.root.iconbitmap(ICON_PATH)
             except Exception: pass
             
-        self.root.geometry("600x450")
+        ui_utils.center_window(self.root, 600, 450)
+
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
         self.root.grid_columnconfigure(0, weight=1)

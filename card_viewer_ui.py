@@ -3,6 +3,7 @@
 import customtkinter as ctk
 import tkinter as tk
 import paths
+import ui_utils
 
 class CardViewerWindow:
     def __init__(self, master, all_cards, start_index):
@@ -10,6 +11,8 @@ class CardViewerWindow:
         self.win.title(f"{paths.APP_NAME} - Card Viewer")
         self.win.geometry("750x600")
         self.win.minsize(500, 400)
+        ui_utils.center_window(self.win)
+
         
         self.win.transient(master)
 

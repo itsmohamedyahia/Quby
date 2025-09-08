@@ -7,6 +7,7 @@ import paths
 import app_logic
 import tray_icon_manager
 import ai_processor
+import ui_controller 
 
 def update_status_bar(message):
     """Global callback to update the dashboard status bar if it's open."""
@@ -20,6 +21,8 @@ def initialize_app():
     app_state.hidden_root.withdraw()
     
     ai_processor.status_callback = update_status_bar
+    ai_processor.post_capture_callback = ui_controller.open_card_viewer_with_data
+
     config_manager.load_all_configs()
     database.create_tables()
     app_logic.register_hotkeys()

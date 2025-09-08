@@ -10,6 +10,8 @@ import database
 import ai_processor
 import paths
 from paths import LAST_MODE_FILE, LAST_TAGS_FILE
+from config_manager import SETTINGS, save_settings
+import ui_utils
 
 CAPTURE_FAILED_TEXT = "**Either you haven't captured any text or capturing has failed. Press the 'escape' key to close the window and try again.**"
 
@@ -27,7 +29,22 @@ class TextProcessorApp:
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
         os.makedirs(paths.BASE_NOTES_PATH, exist_ok=True)
 
-        self.root.geometry("450x420")
+# --- CORRECTED POSITIONING LOGIC ---
+        saved_x = SETTINGS.get("capture_win_x", -1)
+        saved_y = SETTINGS.get("capture_win_y", -1)
+        
+        win_width = 450
+        win_height = 420
+
+        if saved_x != -1 and saved_y != -1:
+            # If a position is saved, use it.
+            self.root.geometry(f"{win_width}x{win_height}+{saved_x}+{saved_y}")
+        else:
+            # Otherwise, use the new robust centering.
+            self.root.geometry(f"{win_width}x{win_height}")
+            ui_utils.center_window(self.root)
+        # --- END CORRECTION ---
+        
         self.root.grid_columnconfigure(0, weight=1)
         self.root.grid_rowconfigure(1, weight=1)
 
@@ -95,6 +112,14 @@ class TextProcessorApp:
         self.mode_segmented_button = ctk.CTkSegmentedButton(self.bottom_frame, values=[m.capitalize() for m in self.modes], command=self.switch_mode_by_name)
         self.mode_segmented_button.set(self.modes[self.current_mode_index].capitalize())
         self.mode_segmented_button.grid(row=0, column=0, padx=(0, 10))
+        
+        self.show_after_var = ctk.BooleanVar(value=SETTINGS.get("show_cards_after_capture", False))
+        self.show_after_checkbox = ctk.CTkCheckBox(
+            self.bottom_frame, 
+            text="Show cards after processing",
+            variable=self.show_after_var
+        )
+        self.show_after_checkbox.grid(row=0, column=1, padx=10, sticky="w")        
 
         self.append_button = ctk.CTkButton(self.bottom_frame, text="Append", command=self.append_data, width=100)
         self.append_button.grid(row=0, column=2, sticky="e")
@@ -187,15 +212,26 @@ class TextProcessorApp:
         tags = self.tag_entry.get().strip()
         self._save_last_tags()
 
+        show_cards = self.show_after_var.get()
+        SETTINGS["show_cards_after_capture"] = show_cards # Save the preference
+        
         threading.Thread(
             target=ai_processor.main_process_capture,
-            args=(mode, context, terms, tags),
+            args=(mode, context, terms, tags, show_cards),
             daemon=True
         ).start()
     
         self.close_window()
     
     def close_window(self):
+        # --- SAVE POSITION LOGIC ---
+        # Get the window's final top-left corner position
+        SETTINGS["capture_win_x"] = self.root.winfo_x()
+        SETTINGS["capture_win_y"] = self.root.winfo_y()
+        # --- END SAVE POSITION LOGIC ---
+        
+        SETTINGS["show_cards_after_capture"] = self.show_after_var.get()
+        save_settings() 
         self.on_close_callback()
         try: self.root.destroy()
         except Exception: pass

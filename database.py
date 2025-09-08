@@ -213,7 +213,7 @@ def update_learning_item_srs(item_id, rating):
     item_status, new_status, maturity_date, did_mature = item['status'], item['status'], item['maturity_date'], False
     
     # Using a standard 21 days for maturity for consistency
-    if new_interval >= 2 and item_status != 'mature':
+    if new_interval >= 6 and item_status != 'mature':
         new_status, maturity_date, did_mature = 'mature', datetime.datetime.now(), True
     elif item_status == 'new':
         new_status = 'learning'

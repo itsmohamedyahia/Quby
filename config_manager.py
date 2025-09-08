@@ -14,7 +14,8 @@ DEFAULT_SETTINGS = {
     "ui_theme": "dark",
     "enable_stale_tags_check": True,
     "stale_tags_hours": "2.0",
-    "review_sort_order": "Due First"
+    "review_sort_order": "Due First",
+    "show_cards_after_capture": False 
 }
 
 # The main SETTINGS dictionary starts as a copy of the defaults.
