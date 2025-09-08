@@ -8,13 +8,22 @@ from tkinter import messagebox
 import card_viewer_ui
 import paths
 import ui_utils
+import app_state
 
 class Browser_UI:
     def __init__(self, master):
         self.win = ctk.CTkToplevel(master)
         self.win.title(f"{paths.APP_NAME} - Knowledge Browser")
-        self.win.geometry("1000x600")
-        ui_utils.center_window(self.win)
+        ui_utils.center_window(self.win, 1000, 600)
+
+        # Bring window to focus when opened
+        self.win.lift()
+        self.win.focus_force()
+        self.win.attributes("-topmost", True)
+        self.win.after(100, lambda: self.win.attributes("-topmost", False))
+
+        # Handle window close event
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
 
         self._sort_reverse = False 
 
@@ -80,8 +89,13 @@ class Browser_UI:
         # --- Bottom Frame ---
         bottom_frame = ctk.CTkFrame(self.win, fg_color="transparent")
         bottom_frame.pack(pady=10)
+        bottom_frame.grid_columnconfigure((0, 1), weight=1)
+
         refresh_button = ctk.CTkButton(bottom_frame, text="Refresh", command=self.populate_table)
-        refresh_button.pack()
+        refresh_button.grid(row=0, column=0, padx=(0, 5))
+
+        add_tags_button = ctk.CTkButton(bottom_frame, text="Add Common Tag(s)", command=self.add_common_tags)
+        add_tags_button.grid(row=0, column=1, padx=(5, 0))
 
         # --- Initial Population and Event Binding ---
         self.populate_table()
@@ -172,8 +186,114 @@ class Browser_UI:
     def toggle_select_all(self):
         """Selects or deselects all visible items in the treeview."""
         all_visible_iids = self.tree.get_children('')
-        
+
         if self.select_all_var.get():
             self.tree.selection_set(all_visible_iids)
         else:
             self.tree.selection_remove(all_visible_iids)
+
+    def add_common_tags(self):
+        """Opens a dialog to add common tags to selected cards."""
+        selected_db_ids = self.get_selected_item_ids()
+        if not selected_db_ids:
+            messagebox.showinfo("No Selection", "Please select one or more cards to add tags to.", parent=self.win)
+            return
+
+        # Create dialog window
+        dialog = ctk.CTkToplevel(self.win)
+        dialog.title("Add Common Tags")
+        dialog.geometry("400x200")
+        dialog.transient(self.win)
+        dialog.grab_set()
+        ui_utils.center_window(dialog)
+
+        # Dialog content
+        label = ctk.CTkLabel(dialog, text="Enter tags to add (comma-separated):", font=ctk.CTkFont(size=14))
+        label.pack(pady=(20, 10))
+
+        tags_entry = ctk.CTkEntry(dialog, placeholder_text="e.g., python, important, review")
+        tags_entry.pack(pady=10, padx=20, fill="x")
+        tags_entry.focus()
+
+        def add_tags():
+            new_tags_text = tags_entry.get().strip()
+            if not new_tags_text:
+                messagebox.showwarning("No Tags", "Please enter at least one tag.", parent=dialog)
+                return
+
+            # Parse new tags
+            new_tags = [tag.strip() for tag in new_tags_text.split(',') if tag.strip()]
+            if not new_tags:
+                messagebox.showwarning("Invalid Tags", "Please enter valid tags separated by commas.", parent=dialog)
+                return
+
+            # Add tags to selected cards
+            for card_id in selected_db_ids:
+                # Get the snippet_id for this learning item
+                snippet_id = database.get_snippet_id_for_learning_item(card_id)
+                if snippet_id:
+                    # Get current tags for this snippet
+                    current_tags_list = database.get_tags_for_snippet(snippet_id)
+
+                    # Add new tags if they don't already exist
+                    for new_tag in new_tags:
+                        if new_tag not in current_tags_list:
+                            current_tags_list.append(new_tag)
+
+                    # Update the snippet with new tags
+                    updated_tags = ", ".join(current_tags_list)
+                    database.update_snippet_tags(snippet_id, updated_tags)
+
+            dialog.destroy()
+            self.populate_table()
+            messagebox.showinfo("Success", f"Tags added to {len(selected_db_ids)} card(s).", parent=self.win)
+
+        def cancel():
+            dialog.destroy()
+
+        # Buttons
+        button_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        button_frame.pack(pady=20)
+
+        cancel_btn = ctk.CTkButton(button_frame, text="Cancel", command=cancel)
+        cancel_btn.pack(side="left", padx=10)
+
+        add_btn = ctk.CTkButton(button_frame, text="Add Tags", command=add_tags)
+        add_btn.pack(side="right", padx=10)
+
+        # Bind Enter key to add tags
+        dialog.bind("<Return>", lambda e: add_tags())
+        dialog.bind("<Escape>", lambda e: cancel())
+
+    def close(self):
+        """Handle window close event."""
+        self.win.destroy()
+
+        # Check if all windows are closed and minimize to tray if so
+        self.check_and_minimize_to_tray()
+
+    def check_and_minimize_to_tray(self):
+        """Check if all windows are closed and minimize to tray if so."""
+        # Check if any windows are still open
+        windows_open = False
+
+        # Check dashboard
+        if app_state.dashboard_instance and app_state.dashboard_instance.root.winfo_exists():
+            windows_open = True
+
+        # Check settings window
+        if app_state.settings_window and app_state.settings_window.win.winfo_exists():
+            windows_open = True
+
+        # Check browser window
+        if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():
+            windows_open = True
+
+        # Check app instance (capture window)
+        if app_state.app_instance and hasattr(app_state.app_instance, 'root') and app_state.app_instance.root.winfo_exists():
+            windows_open = True
+
+        # If no windows are open, the app will remain running in the system tray
+        # The tray icon is already created and running
+        if not windows_open:
+            print(f"{paths.APP_NAME} minimized to system tray.")

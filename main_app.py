@@ -19,7 +19,7 @@ def initialize_app():
     """Create the main window and connect all the modules."""
     app_state.hidden_root = tk.Tk()
     app_state.hidden_root.withdraw()
-    
+
     ai_processor.status_callback = update_status_bar
     ai_processor.post_capture_callback = ui_controller.open_card_viewer_with_data
 
@@ -27,6 +27,9 @@ def initialize_app():
     database.create_tables()
     app_logic.register_hotkeys()
     tray_icon_manager.create_tray_icon()
+
+    # Open dashboard on startup to show taskbar icon
+    ui_controller.open_dashboard()
 
 def main():
     """Main execution block."""

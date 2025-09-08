@@ -35,23 +35,56 @@ def open_card_viewer_with_data(cards_data):
     """
     if not cards_data:
         return
-        
+
     def _create_viewer():
         # The CardViewer expects data in the same format as the browser.
         # We'll create placeholder data for the extra columns.
         # Format: (id, question, answer, level, status, due, interval, tags)
         formatted_cards = [
             (
-                c.get('id'), 
-                c.get('question'), 
+                c.get('id'),
+                c.get('question'),
                 c.get('answer'),
                 1, 'new', '', 1, '---' # Placeholder values
             ) for c in cards_data
         ]
-        
+
         # Open the viewer as a Toplevel of the hidden root
         card_viewer_ui.CardViewerWindow(app_state.hidden_root, formatted_cards, 0)
 
     # Schedule the UI creation to run on the main thread
     if app_state.hidden_root:
         app_state.hidden_root.after(0, _create_viewer)
+
+def delete_card_and_refresh_browser(card_id):
+    """
+    Deletes a card from the database and refreshes the browser if it's open.
+    """
+    import database
+
+    # Delete the card from the database
+    database.delete_learning_items_by_ids([card_id])
+
+    # Refresh the browser if it's open
+    if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():
+        app_state.browser_instance.populate_table()
+
+def edit_card_and_refresh_browser(card_id, question, answer, tags):
+    """
+    Updates a card's content and tags in the database and refreshes the browser if it's open.
+    """
+    import database
+
+    # Update the card content
+    database.update_learning_item_content(card_id, question, answer)
+
+    # Get the snippet_id for this learning item
+    snippet_id = database.get_snippet_id_for_learning_item(card_id)
+
+    # Update the tags if snippet_id exists
+    if snippet_id:
+        database.update_snippet_tags(snippet_id, tags)
+
+    # Refresh the browser if it's open
+    if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():
+        app_state.browser_instance.populate_table()

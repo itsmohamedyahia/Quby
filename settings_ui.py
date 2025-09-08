@@ -421,6 +421,35 @@ class SettingsWindow:
         app_state.settings_window = None
         self.win.destroy()
 
+        # Check if all windows are closed and minimize to tray if so
+        self.check_and_minimize_to_tray()
+
+    def check_and_minimize_to_tray(self):
+        """Check if all windows are closed and minimize to tray if so."""
+        # Check if any windows are still open
+        windows_open = False
+
+        # Check dashboard
+        if app_state.dashboard_instance and app_state.dashboard_instance.root.winfo_exists():
+            windows_open = True
+
+        # Check settings window
+        if app_state.settings_window and app_state.settings_window.win.winfo_exists():
+            windows_open = True
+
+        # Check browser window
+        if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():
+            windows_open = True
+
+        # Check app instance (capture window)
+        if app_state.app_instance and hasattr(app_state.app_instance, 'win') and app_state.app_instance.win.winfo_exists():
+            windows_open = True
+
+        # If no windows are open, the app will remain running in the system tray
+        # The tray icon is already created and running
+        if not windows_open:
+            print(f"{paths.APP_NAME} minimized to system tray.")
+
 def open_settings_window(master):
     if not (app_state.settings_window and app_state.settings_window.win.winfo_exists()):
         app_state.settings_window = SettingsWindow(master)

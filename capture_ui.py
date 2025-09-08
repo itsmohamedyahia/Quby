@@ -12,6 +12,7 @@ import paths
 from paths import LAST_MODE_FILE, LAST_TAGS_FILE
 from config_manager import SETTINGS, save_settings
 import ui_utils
+import app_state
 
 CAPTURE_FAILED_TEXT = "**Either you haven't captured any text or capturing has failed. Press the 'escape' key to close the window and try again.**"
 
@@ -200,6 +201,7 @@ class TextProcessorApp:
             self.current_mode_index = (self.current_mode_index + 1) % len(self.modes)
         new_mode_name = self.modes[self.current_mode_index].capitalize()
         self.mode_segmented_button.set(new_mode_name)
+        self._update_ui_for_mode()
     
     def append_data(self, event=None):
         mode = self.get_current_mode()
@@ -229,12 +231,15 @@ class TextProcessorApp:
         SETTINGS["capture_win_x"] = self.root.winfo_x()
         SETTINGS["capture_win_y"] = self.root.winfo_y()
         # --- END SAVE POSITION LOGIC ---
-        
+
         SETTINGS["show_cards_after_capture"] = self.show_after_var.get()
-        save_settings() 
+        save_settings()
         self.on_close_callback()
         try: self.root.destroy()
         except Exception: pass
+
+        # Check if all windows are closed and minimize to tray if so
+        self.check_and_minimize_to_tray()
 
     def _load_last_mode(self):
         try:
@@ -375,3 +380,29 @@ class TextProcessorApp:
     def _on_ctrl_return_in_text(self, event):
         self.append_data(event)
         return "break"
+
+    def check_and_minimize_to_tray(self):
+        """Check if all windows are closed and minimize to tray if so."""
+        # Check if any windows are still open
+        windows_open = False
+
+        # Check dashboard
+        if app_state.dashboard_instance and app_state.dashboard_instance.root.winfo_exists():
+            windows_open = True
+
+        # Check settings window
+        if app_state.settings_window and app_state.settings_window.win.winfo_exists():
+            windows_open = True
+
+        # Check browser window
+        if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():
+            windows_open = True
+
+        # Check app instance (capture window)
+        if app_state.app_instance and hasattr(app_state.app_instance, 'root') and app_state.app_instance.root.winfo_exists():
+            windows_open = True
+
+        # If no windows are open, the app will remain running in the system tray
+        # The tray icon is already created and running
+        if not windows_open:
+            print(f"{paths.APP_NAME} minimized to system tray.")

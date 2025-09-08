@@ -363,6 +363,66 @@ def add_job_to_queue(job_type, payload):
     finally:
         conn.close()
 
+def update_learning_item_content(item_id, question, answer):
+    """Updates the question and answer of a learning item."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "UPDATE learning_items SET question = ?, answer = ? WHERE id = ?",
+            (question, answer, item_id)
+        )
+        conn.commit()
+        print(f"Updated content for learning item {item_id}.")
+        return True
+    except Exception as e:
+        print(f"Failed to update learning item {item_id}: {e}")
+        return False
+    finally:
+        conn.close()
+
+def update_snippet_tags(snippet_id, new_tag_names):
+    """Updates the tags associated with a snippet."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        # Delete existing tags for this snippet
+        cursor.execute("DELETE FROM snippet_tags WHERE snippet_id = ?", (snippet_id,))
+
+        # Add new tags
+        if new_tag_names:
+            tag_names = [tag.strip().lower() for tag in new_tag_names.split(',') if tag.strip()]
+            for tag_name in tag_names:
+                cursor.execute("INSERT OR IGNORE INTO tags (name) VALUES (?)", (tag_name,))
+                cursor.execute("SELECT id FROM tags WHERE name = ?", (tag_name,))
+                tag_result = cursor.fetchone()
+                if tag_result:
+                    tag_id = tag_result['id']
+                    cursor.execute(
+                        "INSERT OR IGNORE INTO snippet_tags (snippet_id, tag_id) VALUES (?, ?)",
+                        (snippet_id, tag_id)
+                    )
+
+        conn.commit()
+        print(f"Updated tags for snippet {snippet_id}.")
+        return True
+    except Exception as e:
+        print(f"Failed to update tags for snippet {snippet_id}: {e}")
+        return False
+    finally:
+        conn.close()
+
+def get_snippet_id_for_learning_item(item_id):
+    """Retrieves the snippet_id associated with a learning item."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT snippet_id FROM learning_items WHERE id = ?", (item_id,))
+        result = cursor.fetchone()
+        return result['snippet_id'] if result else None
+    finally:
+        conn.close()
+
 if __name__ == '__main__':
     print("Initializing database...")
     create_tables()

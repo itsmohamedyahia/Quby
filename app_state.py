@@ -1,17 +1,21 @@
 # app_state.py
 
-# --- Application-wide Globals ---
-# These variables are imported and modified by other modules.
+# Global state variables for the application
 
-# The hidden master window that drives the application's event loop
+# Main application root (hidden)
 hidden_root = None
 
-# Instances of currently open windows
+# UI instances
 dashboard_instance = None
-app_instance = None
 settings_window = None
-browser_instance = None
+browser_instance = None  # Added for tracking browser UI instance
+app_instance = None
+
+# Tray icon
 tray_icon = None
 
-# A flag for the last snippet that can be edited
-last_pending_snippet = {'id': None, 'timer': None}
+# Last pending snippet for editing
+last_pending_snippet = {
+    'id': None,
+    'timer': None
+}

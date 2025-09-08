@@ -90,12 +90,19 @@ class DashboardWindow:
             pass # Ignore if window is destroyed
 
     def open_browser_window(self):
-        if not (app_state.browser_instance and app_state.browser_instance.win.winfo_exists()):
-             app_state.browser_instance = browser_ui.Browser_UI(self.root)
-             self.root.wait_window(app_state.browser_instance.win)
-             app_state.browser_instance = None
-             # The update_stats call is now safe because of the check inside it.
-             self.update_stats()
+        if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():
+            # Browser window already exists, bring it to front
+            app_state.browser_instance.win.lift()
+            app_state.browser_instance.win.focus_force()
+            app_state.browser_instance.win.attributes("-topmost", True)
+            app_state.browser_instance.win.after(100, lambda: app_state.browser_instance.win.attributes("-topmost", False))
+        else:
+            # Create new browser window
+            app_state.browser_instance = browser_ui.Browser_UI(self.root)
+            self.root.wait_window(app_state.browser_instance.win)
+            app_state.browser_instance = None
+            # The update_stats call is now safe because of the check inside it.
+            self.update_stats()
 
     def open_review_window(self):
         self.root.withdraw()
@@ -108,8 +115,37 @@ class DashboardWindow:
     def close(self):
         self.root.withdraw()
 
+        # Check if all windows are closed and minimize to tray if so
+        self.check_and_minimize_to_tray()
+
     def show(self):
         self.update_stats()
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
+
+    def check_and_minimize_to_tray(self):
+        """Check if all windows are closed and minimize to tray if so."""
+        # Check if any windows are still open
+        windows_open = False
+
+        # Check dashboard
+        if app_state.dashboard_instance and app_state.dashboard_instance.root.winfo_exists():
+            windows_open = True
+
+        # Check settings window
+        if app_state.settings_window and app_state.settings_window.win.winfo_exists():
+            windows_open = True
+
+        # Check browser window
+        if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():
+            windows_open = True
+
+        # Check app instance (capture window)
+        if app_state.app_instance and hasattr(app_state.app_instance, 'win') and app_state.app_instance.win.winfo_exists():
+            windows_open = True
+
+        # If no windows are open, the app will remain running in the system tray
+        # The tray icon is already created and running
+        if not windows_open:
+            print(f"{paths.APP_NAME} minimized to system tray.")
