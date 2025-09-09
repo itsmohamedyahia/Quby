@@ -373,6 +373,13 @@ class TextProcessorApp:
             self.term_entry.insert(0, "; ".join(sorted(list(existing))))
 
     def _on_return_pressed(self, event):
+        # --- FIX: If context is empty, focus the context textbox instead of closing ---
+        context = self.context_text.get("1.0", tk.END).strip()
+        if not context:
+            self.on_text_entry()  # Hide placeholder if it exists
+            self.context_text.focus_set()
+            return "break"
+
         if self.root.focus_get() != self.context_text:
             self.append_data(event)
             return "break"

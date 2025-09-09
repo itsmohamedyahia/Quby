@@ -88,7 +88,8 @@ def capture_selected_text():
         if remote_pid == current_pid:
             print("Capturing from own app window. Using direct widget text extraction.")
             focused_widget = app_state.hidden_root.focus_get()
-            if focused_widget:
+            # --- FIX: Check if the focused widget is a text-like widget before calling .get() ---
+            if focused_widget and hasattr(focused_widget, 'get'):
                 try:
                     # Direct extraction is faster and doesn't touch the clipboard
                     selected_text = focused_widget.get("sel.first", "sel.last")
@@ -96,7 +97,7 @@ def capture_selected_text():
                 except tk.TclError:
                     # This happens if no text is selected or widget doesn't support it
                     return ""
-            return ""
+            return "" # Return empty if focus is on a non-text widget (like the window itself)
         else:
             # For external applications, use the reliable keyboard simulation method
             print("Capturing from external app. Simulating Ctrl+C.")
