@@ -45,7 +45,8 @@ def open_card_viewer_with_data(cards_data):
                 c.get('id'),
                 c.get('question'),
                 c.get('answer'),
-                1, 'new', '', 1, '---' # Placeholder values
+                1, 'new', '', 1,
+                c.get('tags', '---') # <-- FIX: Use the tags from the data, not a placeholder
             ) for c in cards_data
         ]
 

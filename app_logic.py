@@ -35,11 +35,24 @@ def register_hotkeys():
     global hotkey_handles
     unregister_hotkeys()
     try:
-        # Use a small delay with .after() to prevent race conditions with the GUI thread
-        h1 = keyboard.add_hotkey(HOTKEYS["capture"], lambda: app_state.hidden_root.after(50, trigger_capture, False), suppress=True)
-        h2 = keyboard.add_hotkey(HOTKEYS["manual"], lambda: app_state.hidden_root.after(50, trigger_capture, True), suppress=True)
-        h3 = keyboard.add_hotkey(HOTKEYS["toggle"], lambda: app_state.hidden_root.after(50, toggle_no_gui_setting), suppress=True)
-        h4 = keyboard.add_hotkey(HOTKEYS["edit"], lambda: app_state.hidden_root.after(50, trigger_edit), suppress=True)
+        # --- FIX: Use `trigger_on_release=True` to prevent stuck modifier keys AND fix capture. ---
+        # This combination is the most stable. It waits for you to release the hotkey
+        # before running the code, preventing key conflicts during the capture simulation.
+        # We also need `suppress=True` for the capture simulation to work reliably without
+        # the foreground app also trying to interpret the hotkey.
+        callback = lambda: app_state.hidden_root.after(50, trigger_capture, False)
+        h1 = keyboard.add_hotkey(HOTKEYS["capture"], callback, suppress=True, trigger_on_release=True)
+
+        manual_callback = lambda: app_state.hidden_root.after(50, trigger_capture, True)
+        h2 = keyboard.add_hotkey(HOTKEYS["manual"], manual_callback, suppress=True, trigger_on_release=True)
+
+        toggle_callback = lambda: app_state.hidden_root.after(50, toggle_no_gui_setting)
+        h3 = keyboard.add_hotkey(HOTKEYS["toggle"], toggle_callback, suppress=True, trigger_on_release=True)
+
+        edit_callback = lambda: app_state.hidden_root.after(50, trigger_edit)
+        h4 = keyboard.add_hotkey(HOTKEYS["edit"], edit_callback, suppress=True, trigger_on_release=True)
+        # --- END FIX ---
+
         hotkey_handles.extend([h1, h2, h3, h4])
         print("Hotkeys registered successfully.")
     except Exception as e:

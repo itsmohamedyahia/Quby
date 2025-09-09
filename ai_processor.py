@@ -105,11 +105,12 @@ def process_capture(mode, context, terms, tags, show_afterwards=False):
                 # --- CHANGE: Capture the ID returned by the function ---
                 new_item_id = add_learning_item(snippet_id, pair)
                 if new_item_id:
-                    # --- NEW: Add the new card's data to our list ---
+                    # --- FIX: Add the tags to the data being passed to the viewer ---
                     newly_created_cards.append({
                         'id': new_item_id,
                         'question': pair['question'],
-                        'answer': pair['answer']
+                        'answer': pair['answer'],
+                        'tags': tags  # <-- This line is the fix
                     })
 
         # --- NEW: Check if the card viewer should be shown ---

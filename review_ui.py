@@ -6,6 +6,8 @@ import ai_processor
 from config_manager import SETTINGS # Import SETTINGS
 import ui_utils
 import ui_controller
+import app_state 
+import paths 
 
 class ReviewWindow:
     def __init__(self, master, on_back_callback=None):
