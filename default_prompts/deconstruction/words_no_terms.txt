@@ -12,5 +12,19 @@ Example (only to show format, not actual content):
 
 {{
   "question": "dappled",
-  "answer": "Translations: منقّط، مبقّع، مرقّش\\n\\nDefinition 1: Marked with spots or rounded patches of color.\\nTranslation: منقّط أو مبقّع ببقع مستديرة.\\n- Example 1: The sunlight filtered through the leaves, creating a dappled pattern on the forest floor. → تسلل ضوء الشمس عبر الأوراق، خالقًا نمطًا منقّطًا على أرضية الغابة.\\n- Example 2: Her skin had a naturally dappled appearance from the sun. → كان لبشرتها مظهر طبيعي منقط بفعل الشمس.\\n\\nDefinition 2: Having irregular patches of contrasting color or shades.\\nTranslation: ذو بقع غير منتظمة من لون أو درجات متباينة.\\n- Example 1: The dappled coat of the fawn was perfect camouflage in the undergrowth. → كان معطف المها الصغير المرقط مموهًا مثاليًا في الشجيرات.\\n- Example 2: The sky was dappled with clouds, obscuring the sun intermittently. → كانت السماء مبقعة بالغيوم، محجبة الشمس بشكل متقطع."
+  "answer": "Translations: منقّط، مبقّع، مرقّش
+
+Definition 1: Marked with spots or rounded patches of color.
+Translation: منقّط أو مبقّع ببقع مستديرة.
+- Example 1: The sunlight filtered through the leaves, creating a dappled pattern on the forest floor. 
+→ تسلل ضوء الشمس عبر الأوراق، خالقًا نمطًا منقّطًا على أرضية الغابة.
+- Example 2: Her skin had a naturally dappled appearance from the sun. 
+→ كان لبشرتها مظهر طبيعي منقط بفعل الشمس.
+
+Definition 2: Having irregular patches of contrasting color or shades.
+Translation: ذو بقع غير منتظمة من لون أو درجات متباينة.
+- Example 1: The dappled coat of the fawn was perfect camouflage in the undergrowth. 
+→ كان معطف المها الصغير المرقط مموهًا مثاليًا في الشجيرات.
+- Example 2: The sky was dappled with clouds, obscuring the sun intermittently. 
+→ كانت السماء مبقعة بالغيوم، محجبة الشمس بشكل متقطع.
 }}
