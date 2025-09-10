@@ -5,7 +5,7 @@ Present the output as a JSON object that has a "question" key and an "answer" ke
 Example format:
 {{
 "question": "What is the capital of France?",
-"answer": "The capital of France is Paris."
+"answer": "Paris."
 }}
 
 Not a good example:

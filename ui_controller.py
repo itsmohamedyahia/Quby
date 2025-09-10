@@ -4,7 +4,8 @@ import app_state
 import dashboard_ui
 import settings_ui
 import paths
-import card_viewer_ui # <-- Import the card viewer UI
+import card_viewer_ui
+import manual_add_ui # <-- ADD THIS IMPORT
 
 
 # This file is now the central point for creating and managing windows.
@@ -27,6 +28,13 @@ def open_settings_window():
     else:
         app_state.settings_window.win.lift()
         
+# --- NEW FUNCTION ---
+def open_manual_add_window():
+    """Controller function to open or show the manual card entry window."""
+    if not (app_state.manual_add_instance and app_state.manual_add_instance.win.winfo_exists()):
+        app_state.manual_add_instance = manual_add_ui.ManualAddWindow(app_state.hidden_root)
+    else:
+        app_state.manual_add_instance.win.lift()
 
 def open_card_viewer_with_data(cards_data):
     """
@@ -85,6 +93,20 @@ def edit_card_and_refresh_browser(card_id, question, answer, tags):
     # Update the tags if snippet_id exists
     if snippet_id:
         database.update_snippet_tags(snippet_id, tags)
+
+    # Refresh the browser if it's open
+    if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():
+        app_state.browser_instance.populate_table()
+
+# --- NEW FUNCTION ---
+def add_card_and_refresh_browser(question, answer, tags):
+    """
+    Adds a new manual card to the database and refreshes the browser if it's open.
+    """
+    import database
+
+    # Add the card to the database
+    database.add_manual_learning_item(question, answer, tags)
 
     # Refresh the browser if it's open
     if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():

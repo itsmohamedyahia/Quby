@@ -7,11 +7,11 @@ Example format (only to show format, not actual content):
 [
 {{
 "question": "What is the capital of France?",
-"answer": "The capital of France is Paris."
+"answer": "Paris."
 }},
 {{
 "question": "What is the main function of a CPU?",
-"answer": "The main function of a Central Processing Unit (CPU) is to execute instructions and perform calculations."
+"answer": "To execute instructions and perform calculations."
 }}
 ]
 

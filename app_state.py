@@ -10,6 +10,7 @@ dashboard_instance = None
 settings_window = None
 browser_instance = None  # Added for tracking browser UI instance
 app_instance = None
+manual_add_instance = None # <-- ADD THIS LINE
 
 # Tray icon
 tray_icon = None

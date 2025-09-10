@@ -128,6 +128,40 @@ def add_snippet(content, tags="", source_mode="unknown"):
     finally:
         conn.close()
 
+# --- NEW FUNCTION ---
+def add_manual_learning_item(question, answer, tags):
+    """
+    Adds a learning item created manually, creating a corresponding snippet.
+    Returns the ID of the new learning item.
+    """
+    # First, create a snippet for this manual card.
+    snippet_content = f"Manually added card:\nQ: {question[:50]}..."
+    snippet_id = add_snippet(snippet_content, tags, source_mode="manual")
+    if not snippet_id:
+        print("Failed to create a snippet for the manual card.")
+        return None
+
+    # Now, add the learning item and link it to the snippet.
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        due_date = datetime.datetime.now()
+        cursor.execute(
+            """INSERT INTO learning_items 
+               (snippet_id, question, answer, item_type, srs_due_date) 
+               VALUES (?, ?, ?, ?, ?)""",
+            (snippet_id, question, answer, 'atomic', due_date)
+        )
+        new_item_id = cursor.lastrowid
+        conn.commit()
+        print(f"Successfully added manual learning item with ID: {new_item_id}")
+        return new_item_id
+    except Exception as e:
+        print(f"Database error while adding manual learning item: {e}")
+        return None
+    finally:
+        conn.close()
+
 def get_due_learning_items(limit=20, sort_by="Due First"):
     """
     Fetches learning items that are due for review, with customizable sorting.
