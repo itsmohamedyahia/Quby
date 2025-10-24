@@ -137,15 +137,19 @@ class CardViewerWindow:
         card_data = self.all_cards[self.current_index]
         card_id, question, answer, level, status, due, interval, tags = card_data
 
+        # --- CHANGE: Apply BiDi processing for display ---
+        display_question = ui_utils.process_bidi_text(question)
+        display_answer = ui_utils.process_bidi_text(answer)
+
         # Update textboxes
         self.question_text.configure(state="normal")
         self.question_text.delete("1.0", "end")
-        self.question_text.insert("1.0", question)
+        self.question_text.insert("1.0", display_question)
         self.question_text.configure(state="disabled")
 
         self.answer_text.configure(state="normal")
         self.answer_text.delete("1.0", "end")
-        self.answer_text.insert("1.0", answer)
+        self.answer_text.insert("1.0", display_answer)
         self.answer_text.configure(state="disabled")
 
         self.tags_text.configure(state="normal")
@@ -219,11 +223,22 @@ class CardViewerWindow:
         """Enables editing of the current card's content."""
         if not self.all_cards or not (0 <= self.current_index < len(self.all_cards)):
             return
+        
+        # --- NEW: Get the original, logical text before enabling edit ---
+        card_data = self.all_cards[self.current_index]
+        _card_id, original_question, original_answer, *_rest = card_data
 
         # Enable textboxes for editing
         self.question_text.configure(state="normal")
         self.answer_text.configure(state="normal")
         self.tags_text.configure(state="normal")
+
+        # --- NEW: Replace displayed text with original logical text for editing ---
+        self.question_text.delete("1.0", "end")
+        self.question_text.insert("1.0", original_question)
+        
+        self.answer_text.delete("1.0", "end")
+        self.answer_text.insert("1.0", original_answer)
 
         # Unbind the read-only keypress handler to allow editing
         self.question_text.unbind("<KeyPress>")
@@ -242,7 +257,7 @@ class CardViewerWindow:
         card_data = self.all_cards[self.current_index]
         card_id = card_data[0]
 
-        # Get edited content
+        # Get edited content (from the logical text in the editor)
         question = self.question_text.get("1.0", "end-1c").strip()
         answer = self.answer_text.get("1.0", "end-1c").strip()
         tags = self.tags_text.get("1.0", "end-1c").strip()
@@ -250,16 +265,14 @@ class CardViewerWindow:
         # Update the card in the database
         ui_controller.edit_card_and_refresh_browser(card_id, question, answer, tags)
 
-        # Update the current card data
+        # Update the current card data in the local list
         self.all_cards[self.current_index] = (
             card_id, question, answer, card_data[3], card_data[4],
             card_data[5], card_data[6], tags
         )
 
-        # Disable textboxes
-        self.question_text.configure(state="disabled")
-        self.answer_text.configure(state="disabled")
-        self.tags_text.configure(state="disabled")
+        # Re-display the card. This correctly applies Bidi formatting and sets state to disabled.
+        self.display_card()
 
         # Rebind the read-only keypress handler
         self.question_text.bind("<KeyPress>", self._handle_readonly_keypress)

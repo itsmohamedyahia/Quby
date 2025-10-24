@@ -1,3 +1,5 @@
+# paths.py
+
 import os
 import sys
 
@@ -40,6 +42,7 @@ HOTKEYS_FILE = os.path.join(USER_DATA_DIR, "hotkeys.conf")
 AI_CONFIG_FILE = os.path.join(USER_DATA_DIR, "ai_config.json")
 LAST_MODE_FILE = os.path.join(USER_DATA_DIR, "last_mode.txt")
 LAST_TAGS_FILE = os.path.join(USER_DATA_DIR, "last_tags.txt")
+LAST_INSTRUCTIONS_FILE = os.path.join(USER_DATA_DIR, "last_instructions.txt") # <-- ADD THIS
 
 # Path for the icon (this is part of the application, not user data)
 BUNDLE_DIR = getattr(sys, "_MEIPASS", APP_DIR)

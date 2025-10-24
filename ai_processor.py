@@ -254,6 +254,71 @@ def process_job_queue():
     _job_processor_thread = threading.Thread(target=_run_queue_processor, daemon=True)
     _job_processor_thread.start()
 
+
+def get_initial_free_response(instructions, prompt):
+    """Gets the first response for a new free mode conversation."""
+    client = gemini_client.initialize_client()
+    if not client: return "Error: Could not initialize AI client."
+    
+    # Use 'instructions' as the system_instruction
+    return gemini_client.get_gemini_answer(client, config_manager.AI_CONFIG['model_name'], prompt, system_instruction=instructions)
+
+def process_free_mode_continuation(payload):
+    """Handles subsequent prompts in a conversation."""
+    client = gemini_client.initialize_client()
+    if not client: return None
+    
+    convo_id = payload['conversation_id']
+    next_prompt_text = payload['next_prompt']
+    terms = payload['terms']
+    full_context = payload['full_context']
+    
+    final_prompt = ""
+    ai_response = ""
+
+    if not next_prompt_text and terms:
+        # Explain terms mode
+        prompt_template = config_manager.AI_CONFIG["free_mode_prompts"]["explain_terms"]
+        final_prompt = prompt_template.format(terms=terms, context=full_context)
+        raw_response = gemini_client.get_gemini_answer(client, config_manager.AI_CONFIG['model_name'], final_prompt)
+        # Format the JSON response for better readability
+        try:
+            data = json.loads(raw_response)
+            ai_response = "\n".join([f"- **{term}:** {explanation}" for term, explanation in data.items()])
+        except Exception:
+            ai_response = raw_response # Fallback to raw text
+    else:
+        # Regular continuation
+        final_prompt = next_prompt_text # The context is implicitly handled by the model, but we pass it for our prompts
+        # Here we just send the new prompt. A more advanced version would send the whole history.
+        ai_response = gemini_client.get_gemini_answer(client, config_manager.AI_CONFIG['model_name'], final_prompt)
+    
+    # Save to DB
+    database.add_free_message(convo_id, final_prompt, ai_response)
+    return (final_prompt, ai_response)
+
+def generate_cards_from_free_mode(payload):
+    """Generates learning cards based on free mode conversation."""
+    selected_text = payload['selected_text']
+    full_context = payload['full_context']
+    
+    if selected_text:
+        prompt_template = config_manager.AI_CONFIG["free_mode_prompts"]["generate_cards_from_selection"]
+        prompt = prompt_template.format(snippets=selected_text, context=full_context)
+    else:
+        prompt_template = config_manager.AI_CONFIG["free_mode_prompts"]["generate_cards_from_all"]
+        prompt = prompt_template.format(context=full_context)
+    
+    # Reuse the existing capture processing logic, but with our special prompt
+    # Note: This is a simplified integration. We need a way to show the cards.
+    # The post_capture_callback is perfect for this.
+    print("Generating cards from free mode conversation...")
+    threading.Thread(
+        target=process_capture,
+        args=("learned", prompt, "", "free_mode", True), # Mode, context, terms, tags, show_afterwards
+        daemon=True
+    ).start()
+    
 # --- Legacy / Manual Functions ---
 
 def run_synthesis_on_tag(tag):

@@ -1,0 +1,21 @@
+Based on the full conversation context provided below, create atomic learning cards (question/answer pairs) for the following selected snippet(s). Focus on the most important information within the selection.
+
+Present the output as a JSON array of objects, where each object has a "question" key and an "answer" key. Ensure the questions are direct and the answers are concise. Avoid trivial details.
+
+Example format:
+[
+{{
+"question": "What is the capital of France?",
+"answer": "Paris."
+}},
+{{
+"question": "What is the main function of a CPU?",
+"answer": "To execute instructions and perform calculations."
+}}
+]
+
+--- SELECTED SNIPPET(S) ---
+{snippets}
+
+--- FULL CONVERSATION CONTEXT ---
+{context}

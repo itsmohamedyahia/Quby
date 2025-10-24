@@ -33,6 +33,7 @@ class SettingsWindow:
         self.selected_synth_button = None
         self.decon_prompts_data = {}
         self.synth_prompts_data = {}
+        self.free_prompts_data = {} # <-- ADD THIS        
         self.delays_data = {}
         
         # --- Main layout ---
@@ -78,7 +79,13 @@ class SettingsWindow:
                 selectbackground=listbox_select_bg_color, selectforeground=listbox_fg_color,
                 borderwidth=0, highlightthickness=0
             )
-
+        if hasattr(self, 'free_listbox'):
+            self.free_listbox.configure(
+                bg=listbox_bg_color, fg=listbox_fg_color,
+                selectbackground=listbox_select_bg_color, selectforeground=listbox_fg_color,
+                borderwidth=0, highlightthickness=0
+            )
+            
     def populate_general_tab(self, tab):
         tab.grid_columnconfigure(1, weight=1)
         
@@ -92,13 +99,18 @@ class SettingsWindow:
         self.no_gui_var = ctk.BooleanVar(value=SETTINGS["no_gui_in_learned_mode"])
         ctk.CTkCheckBox(tab, text="Enable No-GUI mode for captures", variable=self.no_gui_var).grid(row=1, column=0, columnspan=2, padx=10, pady=10, sticky="w")
         
-        ctk.CTkLabel(tab, text="AI Model Name:", anchor="w").grid(row=2, column=0, padx=10, pady=10, sticky="w")
+        # --- NEW WIDGET ---
+        self.disable_thinking_var = ctk.BooleanVar(value=SETTINGS.get("disable_ai_thinking", False))
+        ctk.CTkCheckBox(tab, text="Disable AI 'thinking' animation (may speed up simple queries)", variable=self.disable_thinking_var).grid(row=2, column=0, columnspan=2, padx=10, pady=10, sticky="w")
+        
+        # --- Adjust row numbers for subsequent widgets ---
+        ctk.CTkLabel(tab, text="AI Model Name:", anchor="w").grid(row=3, column=0, padx=10, pady=10, sticky="w")
         self.ai_model_entry = ctk.CTkEntry(tab)
-        self.ai_model_entry.grid(row=2, column=1, padx=6, sticky="ew")
+        self.ai_model_entry.grid(row=3, column=1, padx=6, sticky="ew")
         self.ai_model_entry.insert(0, AI_CONFIG.get("model_name", ""))
         
         stale_frame = ctk.CTkFrame(tab)
-        stale_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=(20, 5), sticky="ew")
+        stale_frame.grid(row=4, column=0, columnspan=2, padx=10, pady=(20, 5), sticky="ew")
         stale_frame.grid_columnconfigure(1, weight=1)
         self.stale_check_var = ctk.BooleanVar(value=SETTINGS["enable_stale_tags_check"])
         stale_checkbox = ctk.CTkCheckBox(stale_frame, text="", variable=self.stale_check_var)
@@ -127,6 +139,8 @@ class SettingsWindow:
         prompts_notebook.pack(fill="both", expand=True, padx=5, pady=5)
         decon_tab = prompts_notebook.add("Deconstruction Prompts")
         synth_tab = prompts_notebook.add("Synthesis Prompts")
+        free_tab = prompts_notebook.add("Free Mode") # <-- ADD THIS
+
 
         # --- Deconstruction ---
         decon_tab.grid_columnconfigure(1, weight=3); decon_tab.grid_rowconfigure(1, weight=1)
@@ -172,13 +186,37 @@ class SettingsWindow:
         self.synth_prompt_editor = ctk.CTkTextbox(synth_tab, wrap="word")
         self.synth_prompt_editor.grid(row=1, column=1, padx=(5,10), pady=5, sticky="nsew")
         self.synth_prompt_editor.bind("<KeyRelease>", self.on_synth_prompt_edit)
+
+        # --- NEW: Free Mode ---
+        free_tab.grid_columnconfigure(1, weight=3); free_tab.grid_rowconfigure(1, weight=1)
+        self.free_prompts_data = AI_CONFIG.get("free_mode_prompts", {}).copy()
+        ctk.CTkLabel(free_tab, text="Prompts for Free Mode actions:", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=2, padx=10, pady=10, sticky="w")
+        
+        free_list_frame = ctk.CTkFrame(free_tab, fg_color="transparent")
+        free_list_frame.grid(row=1, column=0, padx=(10,5), pady=5, sticky="ns")
+        free_list_frame.grid_rowconfigure(0, weight=1)
+        
+        self.free_listbox = tk.Listbox(free_list_frame, width=30, exportselection=False)
+        for key in self.free_prompts_data.keys(): self.free_listbox.insert("end", key)
+        self.free_listbox.grid(row=0, column=0, sticky="ns")
+        self.free_listbox.bind("<<ListboxSelect>>", self.on_free_prompt_select)
+
+        ctk.CTkButton(free_list_frame, text="Reset Selected Prompt", command=self.reset_selected_free_prompt).grid(row=1, column=0, pady=(5,0))
+
+        self.free_prompt_editor = ctk.CTkTextbox(free_tab, wrap="word")
+        self.free_prompt_editor.grid(row=1, column=1, padx=(5,10), pady=5, sticky="nsew")
+        self.free_prompt_editor.bind("<KeyRelease>", self.on_free_prompt_edit)
         
         def select_initial_items():
             if self.decon_listbox.size() > 0: self.decon_listbox.selection_set(0); self.decon_listbox.event_generate("<<ListboxSelect>>")
             else: self.decon_prompt_editor.configure(state="disabled")
             if self.synth_listbox.size() > 0: self.synth_listbox.selection_set(0); self.synth_listbox.event_generate("<<ListboxSelect>>")
             else: self.synth_prompt_editor.configure(state="disabled")
+            # --- ADD THIS ---
+            if self.free_listbox.size() > 0: self.free_listbox.selection_set(0); self.free_listbox.event_generate("<<ListboxSelect>>")
+            else: self.free_prompt_editor.configure(state="disabled")
         self.win.after(100, select_initial_items)
+
 
     def on_decon_prompt_select(self, event):
         selection = self.decon_listbox.curselection()
@@ -230,6 +268,20 @@ class SettingsWindow:
             if self.synth_listbox.size() > 0: self.synth_listbox.selection_set(0); self.synth_listbox.event_generate("<<ListboxSelect>>")
             else: self.synth_prompt_editor.configure(state="disabled")
 
+    def on_free_prompt_select(self, event):
+        selection = self.free_listbox.curselection()
+        if not selection: return
+        key = self.free_listbox.get(selection[0])
+        self.free_prompt_editor.delete("1.0", "end")
+        self.free_prompt_editor.insert("1.0", self.free_prompts_data.get(key, ""))
+        self.free_prompt_editor.configure(state="normal")
+
+    def on_free_prompt_edit(self, event):
+        selection = self.free_listbox.curselection()
+        if not selection: return
+        key = self.free_listbox.get(selection[0])
+        self.free_prompts_data[key] = self.free_prompt_editor.get("1.0", "end-1c")
+        
     def populate_review_tab(self, tab):
         tab.grid_columnconfigure(0, weight=1); tab.grid_rowconfigure(3, weight=1)
         sort_frame = ctk.CTkFrame(tab)
@@ -316,7 +368,9 @@ class SettingsWindow:
         # --- NEW: Validation Step for Prompts ---
         all_prompts = {
             **self.decon_prompts_data,
-            **self.synth_prompts_data
+            **self.synth_prompts_data,
+            **self.free_prompts_data # <-- ADD THIS
+
         }
         for key, prompt in all_prompts.items():
             if not prompt or not prompt.strip():
@@ -330,6 +384,7 @@ class SettingsWindow:
         # --- Original Save Logic (now runs only if validation passes) ---
         SETTINGS["ui_theme"] = self.theme_var.get()
         SETTINGS["no_gui_in_learned_mode"] = self.no_gui_var.get()
+        SETTINGS["disable_ai_thinking"] = self.disable_thinking_var.get()
         SETTINGS["enable_stale_tags_check"] = self.stale_check_var.get()
         try:
             float(self.stale_hours_entry.get())
@@ -346,6 +401,7 @@ class SettingsWindow:
         AI_CONFIG["model_name"] = self.ai_model_entry.get()
         AI_CONFIG["deconstruction_prompts"] = self.decon_prompts_data
         AI_CONFIG["synthesis_prompts"] = self.synth_prompts_data
+        AI_CONFIG["free_mode_prompts"] = self.free_prompts_data # <-- ADD THIS
         AI_CONFIG["synthesis_review_delay_days"] = self.delays_data
         save_ai_config()
 
@@ -376,6 +432,19 @@ class SettingsWindow:
         self.synth_prompt_editor.insert("1.0", default_prompt)
         messagebox.showinfo("Success", f"Prompt '{key}' has been reset to its default.", parent=self.win)
 
+    def reset_selected_free_prompt(self):
+        selection = self.free_listbox.curselection()
+        if not selection: return
+        key = self.free_listbox.get(selection[0])
+        default_prompt = DEFAULT_AI_CONFIG["free_mode_prompts"].get(key)
+        if default_prompt is None:
+            messagebox.showinfo("Info", "This prompt has no default value.", parent=self.win)
+            return
+        self.free_prompts_data[key] = default_prompt
+        self.free_prompt_editor.delete("1.0", "end")
+        self.free_prompt_editor.insert("1.0", default_prompt)
+        messagebox.showinfo("Success", f"Prompt '{key}' has been reset to its default.", parent=self.win)
+        
     def refresh_ui_from_config(self):
         """Reloads all values in the settings UI from the global config variables."""
         self.theme_var.set(SETTINGS.get("ui_theme", "dark"))
@@ -388,13 +457,17 @@ class SettingsWindow:
         
         self.decon_prompts_data = AI_CONFIG.get("deconstruction_prompts", {}).copy()
         self.synth_prompts_data = AI_CONFIG.get("synthesis_prompts", {}).copy()
+        self.free_prompts_data = AI_CONFIG.get("free_mode_prompts", {}).copy() # <-- ADD THIS
         self.decon_listbox.delete(0, "end")
         self.synth_listbox.delete(0, "end")
+        self.free_listbox.delete(0, "end") # <-- ADD THIS
         for key in sorted(self.decon_prompts_data.keys()): self.decon_listbox.insert("end", key)
         for key in sorted(self.synth_prompts_data.keys()): self.synth_listbox.insert("end", key)
+        for key in sorted(self.free_prompts_data.keys()): self.free_listbox.insert("end", key) # <-- ADD THIS
         
         if self.decon_listbox.size() > 0: self.decon_listbox.selection_set(0); self.decon_listbox.event_generate("<<ListboxSelect>>")
         if self.synth_listbox.size() > 0: self.synth_listbox.selection_set(0); self.synth_listbox.event_generate("<<ListboxSelect>>")
+        if self.free_listbox.size() > 0: self.free_listbox.selection_set(0); self.free_listbox.event_generate("<<ListboxSelect>>") # <-- ADD THIS
 
         self.sort_order_var.set(SETTINGS.get("review_sort_order", "Due First"))
         self.delays_data = AI_CONFIG.get("synthesis_review_delay_days", {}).copy()

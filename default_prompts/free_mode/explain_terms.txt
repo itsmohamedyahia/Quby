@@ -1,0 +1,15 @@
+For each of the following terms: <{terms}>, explain what they mean based on their usage in the conversation context provided below.
+
+Present the output as a single JSON object where each key is one of the terms, and the value is its explanation. The explanation should be concise and directly related to the provided context.
+
+Example format:
+{{
+  "Generator Expression": "In this context, it refers to a memory-efficient method in Python for processing large files line-by-line without loading the entire file into memory.",
+  "List Comprehension": "In this context, it's a Python feature that would read all matching lines from a large file into memory at once, potentially causing an error on systems with limited RAM."
+}}
+
+--- TERMS TO EXPLAIN ---
+{terms}
+
+--- FULL CONVERSATION CONTEXT ---
+{context}

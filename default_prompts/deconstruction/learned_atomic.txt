@@ -1,4 +1,7 @@
 Extract questions out of the text below. The questions collectively, not necessarily singularly, should test all the information in the text.  Present the output as a JSON array of objects, where each object has a "question" key and an "answer" key.
+
+IMPORTANT: Focus only on the core educational or factual content. Avoid creating questions about trivial, non-academic details. For example, if the text says 'a scientist entered the room and a book fell on his head', do not ask 'What fell on the scientist's head?'. Focus on the scientific concepts being discussed.
+
 Example format:
 [
 {{

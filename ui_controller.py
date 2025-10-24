@@ -6,6 +6,8 @@ import settings_ui
 import paths
 import card_viewer_ui
 import manual_add_ui # <-- ADD THIS IMPORT
+import free_mode_ui
+import free_history_ui
 
 
 # This file is now the central point for creating and managing windows.
@@ -111,3 +113,17 @@ def add_card_and_refresh_browser(question, answer, tags):
     # Refresh the browser if it's open
     if app_state.browser_instance and app_state.browser_instance.win.winfo_exists():
         app_state.browser_instance.populate_table()
+        
+def open_free_mode_window():
+    """Controller function to open the free mode entry window."""
+    if not (app_state.free_mode_instance and app_state.free_mode_instance.win.winfo_exists()):
+        app_state.free_mode_instance = free_mode_ui.FreeModeWindow(app_state.hidden_root)
+    else:
+        app_state.free_mode_instance.win.lift()
+
+def open_free_history_window():
+    """Controller function to open the free mode conversation history."""
+    if not (app_state.free_history_instance and app_state.free_history_instance.win.winfo_exists()):
+        app_state.free_history_instance = free_history_ui.FreeHistoryWindow(app_state.hidden_root)
+    else:
+        app_state.free_history_instance.win.lift()

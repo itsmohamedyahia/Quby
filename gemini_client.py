@@ -1,6 +1,7 @@
 import os
 from google import genai
 from google.genai import types
+import config_manager
 
 def initialize_client():
     """Initializes and returns the Gemini client using the genai.Client() method."""
@@ -22,11 +23,18 @@ def initialize_client():
 def get_gemini_answer(client, model_name, question_text, system_instruction=None):
     """Gets an answer from the Gemini API using the client.models.generate_content method."""
     try:
-        # REVERTED: Using the original API call structure
+        # Check the setting to decide on the thinking config
+        if config_manager.SETTINGS.get("disable_ai_thinking", False):
+            thinking_config = types.ThinkingConfig(thinking_budget=0)
+            print("🤖 AI 'thinking' has been disabled for this request.")
+        else:
+            thinking_config = None
+
         response = client.models.generate_content(
             model=f"models/{model_name}",
             config=types.GenerateContentConfig(
-                system_instruction=system_instruction
+                system_instruction=system_instruction,
+                thinking_config=thinking_config # <-- ADD THIS
             ),
             contents=[question_text]
         )

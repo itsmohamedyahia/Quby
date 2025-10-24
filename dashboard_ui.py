@@ -10,6 +10,7 @@ import tkinter as tk
 from app_logic import trigger_capture
 import ui_utils
 import ui_controller # <-- ADD THIS IMPORT
+import review_setup_ui
 
 ICON_PATH = "" 
 
@@ -41,27 +42,30 @@ class DashboardWindow:
 
         main_frame = ctk.CTkFrame(self.root)
         main_frame.grid(row=1, column=0, padx=20, pady=10, sticky="nsew")
-        # --- CHANGE: Adjusted grid to allow for a third button ---
-        main_frame.grid_columnconfigure((0, 1, 2), weight=1)
+        # --- CHANGE: Adjusted grid to allow for FOUR buttons ---
+        main_frame.grid_columnconfigure((0, 1, 2, 3), weight=1)
         
         review_frame = ctk.CTkFrame(main_frame)
         # --- CHANGE: Span all three columns ---
-        review_frame.grid(row=0, column=0, columnspan=3, pady=(20,10), padx=20, sticky="ew")
+        review_frame.grid(row=0, column=0, columnspan=4, pady=(20,10), padx=20, sticky="ew")
         self.review_label = ctk.CTkLabel(review_frame, text="Loading review stats...", anchor="w", font=ctk.CTkFont(size=14))
         self.review_label.pack(padx=10, pady=(10,5), anchor="w")
         self.review_button = ctk.CTkButton(review_frame, text="Start Review Session", height=40, font=ctk.CTkFont(size=14), command=self.open_review_window)
         self.review_button.pack(fill="x", expand=True, padx=10, pady=(5, 10))
 
-        # --- NEW: Add Card button ---
+        # --- Button Row ---
         self.add_card_button = ctk.CTkButton(main_frame, text="New Card", height=40, font=ctk.CTkFont(size=14), command=ui_controller.open_manual_add_window)
         self.add_card_button.grid(row=1, column=0, padx=(20, 5), pady=10, sticky="ew")
         
-        # --- CHANGE: Adjusted grid positions ---
-        self.browse_button = ctk.CTkButton(main_frame, text="Browse Knowledge", height=40, font=ctk.CTkFont(size=14), command=self.open_browser_window)
+        self.browse_button = ctk.CTkButton(main_frame, text="Browse", height=40, font=ctk.CTkFont(size=14), command=self.open_browser_window)
         self.browse_button.grid(row=1, column=1, padx=5, pady=10, sticky="ew")
 
-        self.capture_button = ctk.CTkButton(main_frame, text="Capture Editor", height=40, font=ctk.CTkFont(size=14), command=lambda: trigger_capture(is_manual_open=True))
-        self.capture_button.grid(row=1, column=2, padx=(5, 20), pady=10, sticky="ew")
+        self.capture_button = ctk.CTkButton(main_frame, text="Capture", height=40, font=ctk.CTkFont(size=14), command=lambda: trigger_capture(is_manual_open=True))
+        self.capture_button.grid(row=1, column=2, padx=5, pady=10, sticky="ew")
+        
+        # --- NEW FREE MODE BUTTON ---
+        self.free_mode_button = ctk.CTkButton(main_frame, text="Free Mode", height=40, font=ctk.CTkFont(size=14), command=ui_controller.open_free_mode_window)
+        self.free_mode_button.grid(row=1, column=3, padx=(5, 20), pady=10, sticky="ew")
         
         self.status_bar = ctk.CTkLabel(self.root, text="", anchor="w", font=ctk.CTkFont(size=12))
         self.status_bar.grid(row=2, column=0, padx=20, pady=(5, 10), sticky="ew")
@@ -114,7 +118,7 @@ class DashboardWindow:
 
     def open_review_window(self):
         self.root.withdraw()
-        review_ui.ReviewWindow(master=self.root, on_back_callback=self.show_dashboard_again)
+        review_setup_ui.ReviewSetupWindow(master=self.root, on_close_callback=self.show_dashboard_again)
 
     def show_dashboard_again(self):
         self.update_stats()

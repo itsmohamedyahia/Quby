@@ -10,15 +10,12 @@ import app_state
 import paths 
 
 class ReviewWindow:
-    def __init__(self, master, on_back_callback=None):
+    def __init__(self, master, on_back_callback=None, initial_cards=None):
         self.win = ctk.CTkToplevel(master)
         self.win.title("Quby - Review")
         ui_utils.center_window(self.win, 900, 750)
 
-        
         self.on_back_callback = on_back_callback
-        
-        # Closing with the "X" button just closes this window.
         self.win.protocol("WM_DELETE_WINDOW", self.close_just_window)
         self.win.grab_set()
 
@@ -94,7 +91,11 @@ class ReviewWindow:
         self.good_btn.grid(row=0, column=2, padx=5, sticky="ew")
         self.easy_btn.grid(row=0, column=3, padx=5, sticky="ew")
         
-        self.load_due_cards()
+        if initial_cards is not None:
+            self.due_cards = initial_cards
+            self.current_card_index = -1
+        else:
+            self.load_due_cards()
         self.next_card()
 
         # Bind Delete key to delete current card
@@ -114,10 +115,13 @@ class ReviewWindow:
             return
         self.current_card = self.due_cards[self.current_card_index]
 
+        # --- CHANGE: Apply BiDi processing for display ---
+        display_question = ui_utils.process_bidi_text(self.current_card['question'])
+
         # Update question textbox
         self.question_textbox.configure(state="normal")
         self.question_textbox.delete("1.0", "end")
-        self.question_textbox.insert("1.0", self.current_card['question'])
+        self.question_textbox.insert("1.0", display_question)
         self.question_textbox.configure(state="disabled")
 
         # Update tags textbox
@@ -138,10 +142,13 @@ class ReviewWindow:
         self.show_answer_button.grid(row=0, column=0, pady=10)
 
     def show_answer(self):
+        # --- CHANGE: Apply BiDi processing for display ---
+        display_answer = ui_utils.process_bidi_text(self.current_card['answer'])
+
         # Update answer textbox
         self.answer_textbox.configure(state="normal")
         self.answer_textbox.delete("1.0", "end")
-        self.answer_textbox.insert("1.0", self.current_card['answer'])
+        self.answer_textbox.insert("1.0", display_answer)
         self.answer_textbox.configure(state="disabled")
 
         # Show answer textbox
@@ -233,6 +240,13 @@ class ReviewWindow:
         self.answer_textbox.configure(state="normal")
         self.tags_textbox.configure(state="normal")
 
+        # --- NEW: Replace displayed text with original logical text for editing ---
+        self.question_textbox.delete("1.0", "end")
+        self.question_textbox.insert("1.0", self.current_card['question'])
+        
+        self.answer_textbox.delete("1.0", "end")
+        self.answer_textbox.insert("1.0", self.current_card['answer'])
+
         # Hide edit button and show confirm button
         self.edit_button.pack_forget()
         self.confirm_edit_button.pack()
@@ -242,7 +256,7 @@ class ReviewWindow:
         if not self.current_card:
             return
 
-        # Get edited content
+        # Get edited content (logical order)
         question = self.question_textbox.get("1.0", "end-1c").strip()
         answer = self.answer_textbox.get("1.0", "end-1c").strip()
         tags = self.tags_textbox.get("1.0", "end-1c").strip()
@@ -250,14 +264,24 @@ class ReviewWindow:
         # Update the card in the database
         ui_controller.edit_card_and_refresh_browser(self.current_card['id'], question, answer, tags)
 
-        # Update the current card data
+        # Update the current card data in the local list
         self.current_card['question'] = question
         self.current_card['answer'] = answer
         self.current_card['tags'] = tags
-
-        # Disable textboxes
+        
+        # --- Re-display the card with correct Bidi formatting ---
+        display_question = ui_utils.process_bidi_text(self.current_card['question'])
+        self.question_textbox.configure(state="normal")
+        self.question_textbox.delete("1.0", "end")
+        self.question_textbox.insert("1.0", display_question)
         self.question_textbox.configure(state="disabled")
+        
+        display_answer = ui_utils.process_bidi_text(self.current_card['answer'])
+        self.answer_textbox.configure(state="normal")
+        self.answer_textbox.delete("1.0", "end")
+        self.answer_textbox.insert("1.0", display_answer)
         self.answer_textbox.configure(state="disabled")
+
         self.tags_textbox.configure(state="disabled")
 
         # Hide confirm button and show edit button

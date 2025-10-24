@@ -1,0 +1,18 @@
+Review the entire conversation context provided below and identify the key concepts. Create atomic learning cards (question/answer pairs) for each key concept.
+
+Present the output as a JSON array of objects, where each object has a "question" key and an "answer" key. Ensure the questions are direct and the answers are concise. Avoid trivial details.
+
+Example format:
+[
+{{
+"question": "What is the capital of France?",
+"answer": "Paris."
+}},
+{{
+"question": "What is the main function of a CPU?",
+"answer": "To execute instructions and perform calculations."
+}}
+]
+
+--- FULL CONVERSATION CONTEXT ---
+{context}

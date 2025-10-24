@@ -99,6 +99,91 @@ def create_tables():
     """)
     print("Table 'job_queue' is ready.")
     
+    # --- Job Queue Table ---
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS job_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_type TEXT NOT NULL CHECK(job_type IN ('PROCESS_CAPTURE', 'HANDLE_MATURATION', 'PROCESS_FREE_PROMPT')),
+        payload TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'running', 'completed', 'failed')),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        error_message TEXT
+    )
+    """)
+    print("Table 'job_queue' is ready.")
+
+    # --- NEW: Free Mode Tables ---
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS free_conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    print("Table 'free_conversations' is ready.")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS free_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL,
+        prompt TEXT NOT NULL,
+        response TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (conversation_id) REFERENCES free_conversations (id) ON DELETE CASCADE
+    )
+    """)
+    print("Table 'free_messages' is ready.")
+    
+    conn.commit()
+    conn.close()
+
+def create_free_conversation(title):
+    """Creates a new conversation and returns its ID."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("INSERT INTO free_conversations (title) VALUES (?)", (title,))
+    convo_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    return convo_id
+
+def add_free_message(conversation_id, prompt, response):
+    """Adds a message pair to a conversation."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO free_messages (conversation_id, prompt, response) VALUES (?, ?, ?)",
+        (conversation_id, prompt, response)
+    )
+    conn.commit()
+    conn.close()
+
+def get_conversation_messages(conversation_id):
+    """Retrieves all messages for a given conversation, oldest first."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT prompt, response FROM free_messages WHERE conversation_id = ? ORDER BY created_at ASC",
+        (conversation_id,)
+    )
+    messages = cursor.fetchall()
+    conn.close()
+    return messages
+
+def get_all_conversations():
+    """Retrieves all conversations for the history browser."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, title, created_at FROM free_conversations ORDER BY created_at DESC")
+    conversations = cursor.fetchall()
+    conn.close()
+    return conversations
+
+def delete_conversation(conversation_id):
+    """Deletes a conversation and all its messages."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM free_conversations WHERE id = ?", (conversation_id,))
     conn.commit()
     conn.close()
 
@@ -456,6 +541,73 @@ def get_snippet_id_for_learning_item(item_id):
         return result['snippet_id'] if result else None
     finally:
         conn.close()
+
+def get_learning_items_by_tags(tags_list, limit=100):
+    """Fetches learning items that have ALL of the specified tags."""
+    if not tags_list:
+        return []
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    # Create placeholders for the query
+    placeholders = ', '.join('?' for _ in tags_list)
+    
+    query = f"""
+        SELECT li.*, s.tags
+        FROM learning_items li
+        LEFT JOIN (
+            SELECT s_base.id, GROUP_CONCAT(t.name, ', ') as tags
+            FROM snippets s_base
+            JOIN snippet_tags st ON s_base.id = st.snippet_id
+            JOIN tags t ON st.tag_id = t.id
+            GROUP BY s_base.id
+        ) s ON li.snippet_id = s.id
+        WHERE li.snippet_id IN (
+            SELECT st.snippet_id
+            FROM snippet_tags st
+            JOIN tags t ON st.tag_id = t.id
+            WHERE t.name IN ({placeholders})
+            GROUP BY st.snippet_id
+            HAVING COUNT(DISTINCT t.name) = ?
+        )
+        ORDER BY li.srs_due_date ASC
+        LIMIT ?
+    """
+    
+    params = tags_list + [len(tags_list), limit]
+    cursor.execute(query, params)
+    items = [dict(row) for row in cursor.fetchall()]
+    conn.close()
+    return items
+
+def get_learning_items_by_creation_date(start_date, end_date, limit=100):
+    """Fetches learning items created within a specific date range."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    # Adjust end_date to be inclusive of the entire day
+    end_datetime = datetime.datetime.combine(end_date, datetime.time.max)
+
+    query = """
+        SELECT li.*, s.tags
+        FROM learning_items li
+        JOIN snippets snip ON li.snippet_id = snip.id
+        LEFT JOIN (
+            SELECT s_base.id, GROUP_CONCAT(t.name, ', ') as tags
+            FROM snippets s_base
+            JOIN snippet_tags st ON s_base.id = st.snippet_id
+            JOIN tags t ON st.tag_id = t.id
+            GROUP BY s_base.id
+        ) s ON li.snippet_id = s.id
+        WHERE snip.created_at BETWEEN ? AND ?
+        ORDER BY snip.created_at ASC
+        LIMIT ?
+    """
+    
+    cursor.execute(query, (start_date, end_datetime, limit))
+    items = [dict(row) for row in cursor.fetchall()]
+    conn.close()
+    return items
 
 if __name__ == '__main__':
     print("Initializing database...")

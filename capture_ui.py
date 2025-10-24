@@ -132,6 +132,37 @@ class TextProcessorApp:
         self.root.bind("<Return>", self._on_return_pressed)
         self.root.bind("<Escape>", lambda e: self.close_window())
 
+        # --- NEW: Tab Navigation Setup ---
+        self.focus_widgets = [self.term_entry, self.tag_entry, self.context_text]
+        for widget in self.focus_widgets:
+            widget.bind("<Tab>", self._focus_next_widget)
+            widget.bind("<Shift-Tab>", self._focus_prev_widget)
+
+    # --- NEW METHODS for Tab Navigation ---
+    def _focus_next_widget(self, event):
+        """Moves focus to the next widget in the cycle."""
+        current_widget = self.root.focus_get()
+        try:
+            current_index = self.focus_widgets.index(current_widget)
+            next_index = (current_index + 1) % len(self.focus_widgets)
+            self.focus_widgets[next_index].focus_set()
+        except (ValueError, IndexError):
+            # If focus is not on a known widget, default to the first one
+            self.focus_widgets[0].focus_set()
+        return "break" # Prevents the default tab behavior
+
+    def _focus_prev_widget(self, event):
+        """Moves focus to the previous widget in the cycle."""
+        current_widget = self.root.focus_get()
+        try:
+            current_index = self.focus_widgets.index(current_widget)
+            prev_index = (current_index - 1) % len(self.focus_widgets)
+            self.focus_widgets[prev_index].focus_set()
+        except (ValueError, IndexError):
+            # If focus is not on a known widget, default to the last one
+            self.focus_widgets[-1].focus_set()
+        return "break" # Prevents the default tab behavior
+
     def show_tooltip(self, event):
         """Places the custom tooltip label near the mouse, ensuring it stays within window bounds."""
         x = self.root.winfo_pointerx() - self.root.winfo_rootx() + 15
@@ -154,9 +185,12 @@ class TextProcessorApp:
         self.context_text.unbind("<Key>")
 
     def set_captured_text(self, text):
+        # --- FIX: Changed format_bidi_text to the correct function name ---
+        formatted_text = ui_utils.process_bidi_text(text)
+
         self.context_text.delete("1.0", "end")
         if text:
-            self.context_text.insert("end", text)
+            self.context_text.insert("end", formatted_text)
             self.placeholder_label.place_forget()
         else:
             # If the text is empty, re-show the placeholder.

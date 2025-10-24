@@ -15,7 +15,9 @@ DEFAULT_SETTINGS = {
     "enable_stale_tags_check": True,
     "stale_tags_hours": "2.0",
     "review_sort_order": "Due First",
-    "show_cards_after_capture": False 
+    "show_cards_after_capture": False,
+    "disable_ai_thinking": False 
+
 }
 
 # The main SETTINGS dictionary starts as a copy of the defaults.
@@ -56,10 +58,15 @@ SYNTHESIS_PROMPT_KEYS = [
     "default", "learned_level_2", "words_level_2"
 ]
 
+FREE_MODE_PROMPT_KEYS = [
+    "generate_cards_from_selection", "generate_cards_from_all", "explain_terms"
+]
+
 DEFAULT_AI_CONFIG = {
     "model_name": "gemini-2.5-flash-lite",
     "deconstruction_prompts": _load_prompts_from_package("deconstruction", DECONSTRUCTION_PROMPT_KEYS),
     "synthesis_prompts": _load_prompts_from_package("synthesis", SYNTHESIS_PROMPT_KEYS),
+    "free_mode_prompts": _load_prompts_from_package("free_mode", FREE_MODE_PROMPT_KEYS), 
     "synthesis_review_delay_days": { "default": "1", "2": "4", "3": "8", "4": "16", "5": "24", "6": "32", "7": "48", "8": "72" }
 }
 AI_CONFIG = copy.deepcopy(DEFAULT_AI_CONFIG) # Start with a deep copy of the defaults

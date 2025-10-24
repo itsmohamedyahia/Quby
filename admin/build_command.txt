@@ -1,0 +1,1 @@
+pyinstaller --onefile --windowed --icon="learning.ico" --add-data "default_prompts;default_prompts" main_app.py
