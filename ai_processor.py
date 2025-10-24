@@ -9,6 +9,7 @@ import random
 import database
 import gemini_client
 import config_manager # Use config_manager for access to AI_CONFIG
+import response_viewer_ui
 
 status_callback = print
 post_capture_callback = None 
@@ -371,3 +372,62 @@ def run_synthesis_on_tag(tag):
     except Exception as e:
         print(f"  -> Failed to parse manual synthesis response: {e}")
         return None
+
+def start_new_free_conversation(instructions, prompt, master_window):
+    """
+    Handles the entire process of starting a new free mode conversation.
+    This runs in a thread to keep the UI responsive.
+    """
+    def worker():
+        full_prompt = f"{instructions}\n\n---\n\n{prompt}" if instructions else prompt
+        
+        # 1. Create conversation in DB
+        convo_title = prompt[:50].strip() + "..." if len(prompt) > 50 else prompt.strip()
+        convo_id = database.create_free_conversation(convo_title)
+        
+        # 2. Get AI response
+        ai_response = get_initial_free_response(instructions, prompt)
+        
+        # 3. Save first message to DB
+        database.add_free_message(convo_id, full_prompt, ai_response)
+        
+        # 4. Open viewer window on the main thread
+        def open_viewer():
+            viewer = response_viewer_ui.ResponseViewerWindow(master_window, convo_id, convo_title)
+            viewer.add_message_to_display(full_prompt, ai_response)
+        
+        master_window.after(0, open_viewer)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+def process_headless_free_prompt(instructions, prompt, tags):
+    """
+    Handles a headless 'free' mode capture. Gets a raw AI response,
+    formats it into a single card, and triggers the card viewer.
+    """
+    print(f"🧠 Processing headless free prompt...")
+    client = gemini_client.initialize_client()
+    if not client: return
+
+    # Get the raw text response from the AI
+    ai_response_text = gemini_client.get_gemini_answer(client, config_manager.AI_CONFIG['model_name'], prompt, system_instruction=instructions)
+    if not ai_response_text or "Error:" in ai_response_text: return
+
+    # Create a snippet and a single learning item from the response
+    snippet_content = f"Headless Free Mode Capture\nPrompt: {prompt}"
+    snippet_id = database.add_snippet(snippet_content, tags=tags, source_mode="free_headless")
+
+    # The "question" is the user's prompt, the "answer" is the AI's response
+    qa_pair = {'question': prompt, 'answer': ai_response_text}
+    new_item_id = database.add_learning_item(snippet_id, qa_pair)
+
+    if new_item_id and post_capture_callback:
+        # Package the single card into a list for the viewer
+        card_to_show = [{
+            'id': new_item_id,
+            'question': qa_pair['question'],
+            'answer': qa_pair['answer'],
+            'tags': tags
+        }]
+        print(f"-> Triggering post-capture callback for 1 new headless free mode card.")
+        post_capture_callback(card_to_show)

@@ -3,11 +3,11 @@
 import customtkinter as ctk
 from tkcalendar import DateEntry
 from tkinter import messagebox
+import datetime
 import database
 import review_ui
 import ui_utils
-from config_manager import SETTINGS  # <-- THIS LINE IS THE FIX
-
+from config_manager import SETTINGS
 
 class ReviewSetupWindow:
     def __init__(self, master, on_close_callback):
@@ -26,11 +26,9 @@ class ReviewSetupWindow:
         ctk.CTkLabel(self.win, text="Start a Review Session", font=ctk.CTkFont(size=18, weight="bold")).grid(
             row=0, column=0, pady=(20, 10))
 
-        # --- All Due Cards Button ---
         ctk.CTkButton(self.win, text="Review All Due Cards", height=40, command=self.start_review_all_due).grid(
             row=1, column=0, padx=30, pady=10, sticky="ew")
 
-        # --- Filter by Tags ---
         tags_frame = ctk.CTkFrame(self.win)
         tags_frame.grid(row=2, column=0, padx=30, pady=10, sticky="ew")
         tags_frame.grid_columnconfigure(0, weight=1)
@@ -41,7 +39,6 @@ class ReviewSetupWindow:
         ctk.CTkButton(tags_frame, text="Review by Tags", command=self.start_review_by_tags).grid(
             row=2, column=0, padx=10, pady=(0, 10))
 
-        # --- Filter by Date ---
         date_frame = ctk.CTkFrame(self.win)
         date_frame.grid(row=3, column=0, padx=30, pady=10, sticky="ew")
         date_frame.grid_columnconfigure(1, weight=1)
@@ -57,18 +54,22 @@ class ReviewSetupWindow:
         ctk.CTkButton(date_frame, text="Review by Date", command=self.start_review_by_date).grid(
             row=3, column=0, columnspan=2, padx=10, pady=10)
 
+    # --- THIS METHOD IS CORRECTED ---
     def _start_review_session(self, cards):
         if not cards:
             messagebox.showinfo("No Cards Found", "No cards matched your filter criteria.", parent=self.win)
             return
 
-        self.win.withdraw()
+        # Create the new window. It will initialize and grab focus.
         review_ui.ReviewWindow(master=self.master, on_back_callback=self.on_close_callback, initial_cards=cards)
-        self.close()
+        
+        # Schedule the closing of THIS window after a short delay.
+        # This prevents the race condition and allows the new window to take focus smoothly.
+        self.win.after(50, self.close)
 
     def start_review_all_due(self):
-        sort_order = database.SETTINGS.get("review_sort_order", "Due First")
-        cards = database.get_due_learning_items(limit=100, sort_by=sort_order) # Get a larger batch
+        sort_order = SETTINGS.get("review_sort_order", "Due First")
+        cards = database.get_due_learning_items(limit=100, sort_by=sort_order)
         self._start_review_session(cards)
 
     def start_review_by_tags(self):
@@ -76,7 +77,7 @@ class ReviewSetupWindow:
         if not tags_str:
             messagebox.showwarning("Input Needed", "Please enter at least one tag.", parent=self.win)
             return
-        tags_list = [tag.strip() for tag in tags_str.split(',')]
+        tags_list = [tag.strip() for tag in tags_str.split(',') if tag.strip()]
         cards = database.get_learning_items_by_tags(tags_list)
         self._start_review_session(cards)
 
