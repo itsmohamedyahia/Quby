@@ -102,6 +102,14 @@ class SettingsWindow:
         # --- NEW WIDGET ---
         self.disable_thinking_var = ctk.BooleanVar(value=SETTINGS.get("disable_ai_thinking", False))
         ctk.CTkCheckBox(tab, text="Disable AI 'thinking' animation (may speed up simple queries)", variable=self.disable_thinking_var).grid(row=2, column=0, columnspan=2, padx=10, pady=10, sticky="w")
+
+        # --- NEW: Close Viewer Hotkey ---
+        ctk.CTkLabel(tab, text="Close Viewer Hotkey:", anchor="w").grid(row=3, column=0, padx=10, pady=10, sticky="w")
+        self.close_viewer_hotkey_var = ctk.StringVar(value=SETTINGS.get("close_viewer_hotkey", "ctrl_escape"))
+        hotkey_frame = ctk.CTkFrame(tab, fg_color="transparent")
+        hotkey_frame.grid(row=3, column=1, padx=6, sticky="ew")
+        ctk.CTkRadioButton(hotkey_frame, text="Escape", variable=self.close_viewer_hotkey_var, value="escape").pack(side="left", padx=5)
+        ctk.CTkRadioButton(hotkey_frame, text="Ctrl + Escape", variable=self.close_viewer_hotkey_var, value="ctrl_escape").pack(side="left", padx=5)
         
         # --- Adjust row numbers for subsequent widgets ---
         ctk.CTkLabel(tab, text="AI Model Name:", anchor="w").grid(row=3, column=0, padx=10, pady=10, sticky="w")
@@ -385,6 +393,7 @@ class SettingsWindow:
         SETTINGS["ui_theme"] = self.theme_var.get()
         SETTINGS["no_gui_in_learned_mode"] = self.no_gui_var.get()
         SETTINGS["disable_ai_thinking"] = self.disable_thinking_var.get()
+        SETTINGS["close_viewer_hotkey"] = self.close_viewer_hotkey_var.get() # <-- ADD THIS LINE
         SETTINGS["enable_stale_tags_check"] = self.stale_check_var.get()
         try:
             float(self.stale_hours_entry.get())
@@ -406,6 +415,7 @@ class SettingsWindow:
         save_ai_config()
 
         messagebox.showinfo("Success", "All settings have been saved.", parent=self.win)
+        
     def reset_selected_decon_prompt(self):
         selection = self.decon_listbox.curselection()
         if not selection: return
@@ -449,6 +459,9 @@ class SettingsWindow:
         """Reloads all values in the settings UI from the global config variables."""
         self.theme_var.set(SETTINGS.get("ui_theme", "dark"))
         self.no_gui_var.set(SETTINGS["no_gui_in_learned_mode"])
+        self.disable_thinking_var.set(SETTINGS.get("disable_ai_thinking", False))
+        self.close_viewer_hotkey_var.set(SETTINGS.get("close_viewer_hotkey", "ctrl_escape")) # <-- ADD THIS LINE
+        
         self.ai_model_entry.delete(0, "end"); self.ai_model_entry.insert(0, AI_CONFIG.get("model_name", ""))
         self.stale_check_var.set(SETTINGS["enable_stale_tags_check"])
         self.stale_hours_entry.delete(0, "end"); self.stale_hours_entry.insert(0, SETTINGS["stale_tags_hours"])

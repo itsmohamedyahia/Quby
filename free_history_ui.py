@@ -18,7 +18,6 @@ class FreeHistoryWindow:
         self.win.title(f"{paths.APP_NAME} - Conversation History")
         ui_utils.center_window(self.win, 800, 500)
         self.win.transient(master)
-        self.win.grab_set()
         self.win.protocol("WM_DELETE_WINDOW", self.close)
 
         self.win.grid_columnconfigure(0, weight=1)

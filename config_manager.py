@@ -16,8 +16,8 @@ DEFAULT_SETTINGS = {
     "stale_tags_hours": "2.0",
     "review_sort_order": "Due First",
     "show_cards_after_capture": False,
-    "disable_ai_thinking": False 
-
+    "disable_ai_thinking": False, 
+    "close_viewer_hotkey": "ctrl_escape"
 }
 
 # The main SETTINGS dictionary starts as a copy of the defaults.
