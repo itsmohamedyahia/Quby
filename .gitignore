@@ -3,3 +3,5 @@ build
 dist
 *.spec
 __pycache__
+# Auto-detected project rules
+*.py[cod]
